@@ -1,102 +1,61 @@
 # lid sandbox configuration
+#
+# Keys at the top apply to every backend. Keys under 'backends:' at the bottom
+# apply only while that backend is active, so switching with
+# 'lid start <backend>' needs no edits here.
 
 name: {{ .Name }}
 agent: claude-code
 backend: sbx
 
-# Base image the generated Dockerfile builds on.
-# base_image: docker/sandbox-templates:claude-code-minimal
-
-# A second name for the project inside the sandbox: a symlink to the mirrored
-# host path, where shells and on_start scripts begin. Nothing is copied, and
-# the project stays reachable at the host path either way.
-# workspace: /workspace
-
-# Work on a git clone kept on the sandbox's own disk instead of sharing the
-# host's copy. The project keeps the same path, but the agent's commits come
-# back over the 'sandbox-<name>' git remote rather than appearing in your
-# editor. Worth it when a dev server churns files: the shared mount can go
-# stale under load, and after that nothing in the sandbox can read its own
-# working directory until the sandbox restarts.
-# clone: true
-
-# CPUs and memory for the sandbox. By default sbx gives it every host CPU and
-# half the host's memory. Changing them takes 'lid start --rebuild'.
-# resources:
-#   cpus: 4
-#   memory: 8g
-
-# Host directories mounted beside the project: HOST, HOST:ro,
-# HOST:SANDBOX_PATH or HOST:SANDBOX_PATH:ro. Without a SANDBOX_PATH the
-# directory keeps its host path inside the sandbox.
-extra_workspaces: []
-  # - ~/Developer/shared-lib:ro
-  # - ~/datasets:/workspace/data
-
-# Custom template image, which skips Dockerfile generation. When set,
-# 'packages', 'runtimes' and 'bridges' are unavailable - install and wire
-# them up in your own Dockerfile instead.
-# template: docker.io/my-org/custom-template:v1
-
-# System packages, installed with apt-get.
-packages: []
-  # - ripgrep
-  # - jq
-  # - xz-utils
-
-# Language runtimes.
+# Language runtimes. On sbx lid installs them in the image; on nono it installs
+# nothing, and declaring one grants the host's toolchain.
 {{- if .Runtimes }}
 runtimes:
 {{- range .Runtimes }}
   {{ .Name }}: "{{ .Version }}"
 {{- end }}
 {{- else }}
-runtimes: {}
-  # node: "24"
+runtimes:
+  node: "24"
+  python: "3"
   # pnpm: "11"
   # bun: "1.4.0"
-  # python: "3.12"
   # go: "1.27"
   # php: "8.5"
   # rust: "1.98.0"
 {{- end }}
 
-# PHP extensions, installed on top of php-cli. Nothing is installed by
-# default - list what your project actually needs.
-# php:
-#   extensions:
-#     - sqlite3
-#     - imagick
-
 # Ports published from the sandbox to the host.
-ports: []
+ports:
   # - 3000
   # - "8080:80"
   # - "5432:5432/tcp"
 
 # Inline environment variables.
-env: {}
+env:
   # NODE_ENV: development
 
 # Environment files, loaded in order; later files win. Inline 'env' above
 # overrides all of them.
-env_file: []
+env_file:
   # - .env
   # - .env.sandbox
 
 # Network allowlist. Only these host patterns are reachable.
-network: []
+network:
   # - "*.npmjs.org"
   # - "api.github.com"
 
-# Commands run inside the sandbox at lifecycle points.
+# Commands run at lifecycle points: inside the sandbox on sbx, on your host
+# from the project directory on nono.
 scripts:
   # Once, right after the sandbox is created.
-  on_create: []
+  on_create:
     # - pnpm install
 
   # On every start, including resume after a stop. Must be idempotent.
-  on_start: []
+  on_start:
     # - ./scripts/warm-cache.sh
 
 # Cross-sandbox questions. Run the broker on your host with 'lid handoff -D',
@@ -105,22 +64,6 @@ handoff:
   enabled: false
   # url: http://host.docker.internal:8787
 
-# Host services reachable inside the sandbox under a stable name and port, so
-# the project's .env needs no sandbox-specific edits. lid opens host_port in the
-# sandbox's network policy and installs socat for you.
-bridges: []
-  # - name: postgres
-  #   port: 5432
-  #   host_port: 5432
-  #   env: DB_HOST
-
-# Host MCP servers the agent can use, by the names they were registered under
-# with 'sbx mcp add'. The list is fixed when the sandbox is created, and an
-# empty one gives the agent none: otherwise it could attach any server
-# registered on your host, and local ones run outside the sandbox.
-mcp: []
-  # - gaia-my-project
-
 # What 'lid shell' opens. A one-off 'lid shell -- <command>' gets the directory
 # below; the aliases are for the interactive shell only.
 shell:
@@ -128,7 +71,7 @@ shell:
   # directory: /home/agent/project
 
   # Aliases, added alongside the ones the image already defines.
-  aliases: {}
+  aliases:
     # g: git
 
 # Claude Code customization. Ignored by other agents.
@@ -137,20 +80,8 @@ claude:
   # dark-daltonized, light-daltonized - or a path to a theme file to install.
   # theme: dark
 
-  plugins:
-    marketplaces: []
-      # - anthropics/claude-plugins-official
-    install: []
-      # - superpowers@claude-plugins-official
-
-    # Installed when their marketplace is available, skipped otherwise: for
-    # plugins from a local marketplace folder not everyone has. A local
-    # marketplace whose folder is missing is skipped with a warning.
-    install_optional: []
-      # - gaia@pinktum
-
   # Merged into the agent's settings.json.
-  settings: {}
+  settings:
     # alwaysThinkingEnabled: true
 
 # Name for the terminal tab lid starts in, set for each terminal.
@@ -164,15 +95,101 @@ claude:
 #   # Only takes effect inside Herdr, with the claude-code agent.
 #   panes: true
 
-# Instructions injected into the agent's memory file.
-# memory: |
-#   Project-specific instructions here.
-
 # Keys for one backend only. Lists add to the shared ones above, maps merge,
-# and single values replace. With a template: here, keep runtimes and
-# scripts.on_start out of the shared config.
-# backends:
-#   nono:
-#     paths:
-#       read:
-#         - ~/Developer/shared-lib
+# and single values replace.
+backends:
+  sbx:
+    # Base image the generated Dockerfile builds on.
+    # base_image: docker/sandbox-templates:claude-code-minimal
+
+    # Custom template image, which skips Dockerfile generation. When set,
+    # 'packages', 'runtimes' and 'bridges' are unavailable - install and wire
+    # them up in your own Dockerfile instead - and keep runtimes and
+    # scripts.on_start out of the shared config above.
+    # template: docker.io/my-org/custom-template:v1
+
+    # A second name for the project inside the sandbox: a symlink to the
+    # mirrored host path, where shells and on_start scripts begin. Nothing is
+    # copied, and the project stays reachable at the host path either way.
+    # workspace: /workspace
+
+    # Work on a git clone kept on the sandbox's own disk instead of sharing the
+    # host's copy. The project keeps the same path, but the agent's commits
+    # come back over the 'sandbox-<name>' git remote rather than appearing in
+    # your editor. Worth it when a dev server churns files: the shared mount
+    # can go stale under load, and after that nothing in the sandbox can read
+    # its own working directory until the sandbox restarts.
+    # clone: true
+
+    # CPUs and memory for the sandbox. By default sbx gives it every host CPU
+    # and half the host's memory. Changing them takes 'lid start --rebuild'.
+    # resources:
+    #   cpus: 4
+    #   memory: 8g
+
+    # Host directories mounted beside the project: HOST, HOST:ro,
+    # HOST:SANDBOX_PATH or HOST:SANDBOX_PATH:ro. Without a SANDBOX_PATH the
+    # directory keeps its host path inside the sandbox.
+    extra_workspaces:
+      # - ~/Developer/shared-lib:ro
+      # - ~/datasets:/workspace/data
+
+    # System packages, installed with apt-get.
+    packages:
+      # - ripgrep
+      # - jq
+      # - xz-utils
+
+    # PHP extensions, installed on top of php-cli. Nothing is installed by
+    # default - list what your project actually needs.
+    # php:
+    #   extensions:
+    #     - sqlite3
+    #     - imagick
+
+    # Host services reachable inside the sandbox under a stable name and port,
+    # so the project's .env needs no sandbox-specific edits. lid opens
+    # host_port in the sandbox's network policy and installs socat for you.
+    bridges:
+      # - name: postgres
+      #   port: 5432
+      #   host_port: 5432
+      #   env: DB_HOST
+
+    # Host MCP servers the agent can use, by the names they were registered
+    # under with 'sbx mcp add'. The list is fixed when the sandbox is created,
+    # and an empty one gives the agent none: otherwise it could attach any
+    # server registered on your host, and local ones run outside the sandbox.
+    mcp:
+      # - gaia-my-project
+
+    # Instructions injected into the agent's memory file.
+    # memory: |
+    #   Project-specific instructions here.
+
+    claude:
+      plugins:
+        marketplaces:
+          # - anthropics/claude-plugins-official
+        install:
+          # - superpowers@claude-plugins-official
+
+        # Installed when their marketplace is available, skipped otherwise: for
+        # plugins from a local marketplace folder not everyone has. A local
+        # marketplace whose folder is missing is skipped with a warning.
+        install_optional:
+          # - gaia@pinktum
+
+  # For 'lid start nono', which runs the agent as a caged host process. See
+  # https://github.com/neoighodaro/lid/blob/main/docs/configuration.md
+  nono:
+    # Commands nono denies by default that this project needs.
+    allow_commands:
+      # - npm
+
+    # Host paths the session may reach outside this project.
+    paths:
+      read:
+        # - ~/Developer/shared-lib
+      allow:
+        # - ~/.cache/my-tool

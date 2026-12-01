@@ -1030,24 +1030,6 @@ func TestInitRejectsABackendItDoesNotHave(t *testing.T) {
 	}
 }
 
-func TestInitKeepsEachBackendsKeysOutOfTheOthersTemplate(t *testing.T) {
-	for backend, absent := range map[string][]string{
-		config.BackendNono: {"base_image:", "template:", "packages:", "workspace:"},
-		config.BackendSbx:  {"allow_commands:", "network_profile:"},
-	} {
-		dir := t.TempDir()
-		if _, err := run(t, dir, "init", backend); err != nil {
-			t.Fatalf("init %s: %v", backend, err)
-		}
-		body := read(t, filepath.Join(dir, ".config", "lid", "lid.yaml"))
-		for _, key := range absent {
-			if strings.Contains(body, key) {
-				t.Errorf("the %s template still offers %s, which that backend cannot honour", backend, key)
-			}
-		}
-	}
-}
-
 func TestInitPinsTheRuntimesItWasGiven(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := run(t, dir, "init", "sbx", "--runtimes", "node@24,go@1.27"); err != nil {

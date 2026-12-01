@@ -18,7 +18,7 @@ Use **sbx**, the default, when you want the agent fully isolated. It gets its ow
 
 Use **nono** when you want the agent to use the tools already on your machine with no image to build, and you're fine with it running as you within the limits you set.
 
-`lid init nono` writes a nono starter config. To try a project on the other backend without editing the config, run `lid start nono` or `lid start sbx`. lid remembers that choice for the project until `lid stop`. Keys that only one backend uses can go under [`backends:`](configuration.md#backends).
+`lid init nono` writes a nono starter config. Every starter has a `backends:` section for both backends, so to try a project on the other backend without editing the config, run `lid start nono` or `lid start sbx`. lid remembers that choice for the project until `lid stop`. Keys that only one backend uses go under [`backends:`](configuration.md#backends).
 
 ## sbx
 

@@ -30,11 +30,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 			if err := takeBackendArg(a, args); err != nil {
 				return err
 			}
-			backend := config.DefaultBackend
-			if a.Backend != "" {
-				backend = a.Backend
-			}
-			return runInit(a, name, backend, runtimes)
+			return runInit(a, name, a.Backend, runtimes)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "sandbox name (defaults to the directory name)")
@@ -43,12 +39,27 @@ func newInitCommand(a *app.App) *cobra.Command {
 	return cmd
 }
 
-func runInit(a *app.App, name, backend string, runtimes []string) error {
+func runInit(a *app.App, name, requested string, runtimes []string) error {
+	if requested != "" {
+		if err := config.ValidateBackend(requested); err != nil {
+			return err
+		}
+	}
+
 	if existing, err := config.Discover(a.Cwd); err == nil {
+		if declared := config.DeclaredBackend(existing); requested != "" && declared != requested {
+			return failure.New("a %s config already exists, so lid init %s wrote nothing", declared, requested).
+				At(existing).
+				WithFix("run 'lid start %s' to use %s with this config, or delete it and run 'lid init %s' again", requested, requested, requested)
+		}
 		fmt.Fprintln(a.Out, ui.Info.Render("Config already exists at "+existing))
 		return nil
 	}
 
+	backend := requested
+	if backend == "" {
+		backend = config.DefaultBackend
+	}
 	if err := config.ValidateBackend(backend); err != nil {
 		return err
 	}

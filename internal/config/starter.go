@@ -2,10 +2,12 @@ package config
 
 import (
 	"embed"
+	"os"
 	"strings"
 	"text/template"
 
 	"github.com/neoighodaro/lid/internal/failure"
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed starter-*.yaml
@@ -40,6 +42,18 @@ func Starter(opts StarterOptions) (string, error) {
 			WithFix("this is a bug in lid")
 	}
 	return b.String(), nil
+}
+
+// DeclaredBackend returns the backend the config at path names, or the
+// default when it names none or cannot be read.
+func DeclaredBackend(path string) string {
+	var file struct {
+		Backend string `yaml:"backend"`
+	}
+	if data, err := os.ReadFile(path); err == nil && yaml.Unmarshal(data, &file) == nil && file.Backend != "" {
+		return file.Backend
+	}
+	return DefaultBackend
 }
 
 func ValidateBackend(name string) error {

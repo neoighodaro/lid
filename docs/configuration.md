@@ -1,6 +1,6 @@
 # Configuration
 
-lid reads `lid.yaml` from the project directory, or `.config/lid/lid.yaml` when there is no `lid.yaml`. `--config` points it at another file. `lid init` writes a commented starter for either backend, and `lid config` prints the config as lid resolved it.
+lid reads `lid.yaml` from the project directory, or `.config/lid/lid.yaml` when there is no `lid.yaml`. `--config` points it at another file. `lid init` writes a commented starter for either backend, with the keys both backends share at the top and a [`backends`](#backends) section for each backend, listing the one you chose first. `lid init <backend>` in a project that already has a config for another backend fails instead of overwriting it. `lid config` prints the config as lid resolved it.
 
 Unknown keys are errors, so a typo fails loudly instead of being ignored.
 
@@ -85,7 +85,7 @@ php:
 
 Both backends. A map of runtime to version. On sbx, lid installs that version in the image. On nono, lid installs nothing: declaring a runtime grants the host's toolchain and lets its package manager write to its cache.
 
-Known runtimes: `bun`, `go`, `node`, `php`, `pnpm`, `python`, `rust`. `pnpm` needs `node`.
+Known runtimes: `bun`, `go`, `node`, `php`, `pnpm`, `python`, `rust`. `pnpm` needs `node`. `lid init` declares `node` and `python`, unless `lid init sbx --runtimes` pins others. A major version alone, like `node: "24"` or `python: "3"`, installs the newest release of it when the image is built.
 
 ```yaml
 runtimes:
@@ -376,7 +376,7 @@ handoff:
 
 ### `backends`
 
-Keys that apply to one backend only, under `backends.sbx` or `backends.nono`. When that backend is active, its section merges onto the shared config: lists add to the shared lists, maps merge, and single values replace. lid validates every section, so a mistake in one shows up before you switch to that backend.
+Keys that apply to one backend only, under `backends.sbx` or `backends.nono`. When that backend is active, its section merges onto the shared config: lists add to the shared lists, maps merge, and single values replace. lid validates every section, so a mistake in one shows up before you switch to that backend. `lid init` writes both sections, so switching with `lid start <backend>` works without editing the file.
 
 ```yaml
 network:

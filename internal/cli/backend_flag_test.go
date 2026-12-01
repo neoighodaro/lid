@@ -148,16 +148,37 @@ func TestBuildIgnoresTheRememberedBackend(t *testing.T) {
 	}
 }
 
-func TestEachStarterShowsABackendsSection(t *testing.T) {
-	for backend, other := range map[string]string{config.BackendSbx: "#   nono:", config.BackendNono: "#   sbx:"} {
+func TestEachStarterWritesASectionForEveryBackend(t *testing.T) {
+	for _, backend := range config.Backends {
 		dir := t.TempDir()
 		if _, err := run(t, dir, "init", backend); err != nil {
 			t.Fatalf("init %s: %v", backend, err)
 		}
 		body := read(t, filepath.Join(dir, ".config", "lid", "lid.yaml"))
-		if !strings.Contains(body, "# backends:") || !strings.Contains(body, other) {
-			t.Errorf("the %s starter has no backends example for the other backend:\n%s", backend, body)
+		if !strings.Contains(body, "\nbackends:\n") {
+			t.Fatalf("the %s starter has no backends section:\n%s", backend, body)
 		}
+		for _, name := range config.Backends {
+			if !strings.Contains(body, "\n  "+name+":\n") {
+				t.Errorf("the %s starter has no backends.%s section:\n%s", backend, name, body)
+			}
+		}
+	}
+}
+
+func TestInitRefusesToIgnoreADifferentBackend(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := run(t, dir, "init", config.BackendNono); err != nil {
+		t.Fatalf("init nono: %v", err)
+	}
+	if _, err := run(t, dir, "init", config.BackendSbx); err == nil {
+		t.Error("init sbx over a nono config succeeded without writing anything")
+	}
+	if _, err := run(t, dir, "init", config.BackendNono); err != nil {
+		t.Errorf("init nono over a nono config: %v", err)
+	}
+	if _, err := run(t, dir, "init"); err != nil {
+		t.Errorf("init with no backend over an existing config: %v", err)
 	}
 }
 
