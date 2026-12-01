@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -1124,6 +1125,9 @@ func TestStarterConfigParsesAndValidatesForEveryBackend(t *testing.T) {
 		if cfg.Backend != backend {
 			t.Errorf("the %s template wrote backend %q", backend, cfg.Backend)
 		}
+		if len(cfg.Runtimes) != 2 || cfg.Runtimes["node"] == "" || cfg.Runtimes["python"] == "" {
+			t.Errorf("the %s starter declares runtimes %v, want node and python", backend, cfg.Runtimes)
+		}
 	}
 }
 
@@ -1209,6 +1213,82 @@ func TestSbxRejectsAnAuditItCannotKeep(t *testing.T) {
 
 	if err := cfg.Validate(); err == nil {
 		t.Error("audit was accepted under sbx, where it silently does nothing")
+	}
+}
+
+func TestStarterLoadsForEveryBackendAndKeepsBackendKeysInSections(t *testing.T) {
+	sbxOnly := []string{"base_image", "template", "workspace", "clone", "resources", "extra_workspaces", "packages", "php", "bridges", "mcp", "memory"}
+	nonoOnly := []string{"network_profile", "audit", "allow_commands", "paths"}
+
+	for _, starter := range Backends {
+		body, err := Starter(StarterOptions{Name: "probe", Backend: starter})
+		if err != nil {
+			t.Fatalf("Starter(%s): %v", starter, err)
+		}
+		for _, key := range append(sbxOnly, nonoOnly...) {
+			if strings.Contains(body, "\n"+key+":") || strings.Contains(body, "\n# "+key+":") {
+				t.Errorf("the %s starter offers %s at the top level instead of under backends", starter, key)
+			}
+		}
+
+		dir := t.TempDir()
+		write(t, dir, "lid.yaml", body)
+		for _, active := range Backends {
+			cfg, err := LoadFor(dir, "", active)
+			if err != nil {
+				t.Fatalf("the %s starter does not load for %s: %v\n%s", starter, active, err, body)
+			}
+			if cfg.Backend != active {
+				t.Errorf("the %s starter loaded for %s as %s", starter, active, cfg.Backend)
+			}
+		}
+	}
+}
+
+var exampleLineRe = regexp.MustCompile(`^(\s*)# (\s*(?:- |[A-Za-z_]+:(?: |$)).*)$`)
+
+// uncommentExamples uncomments every example line in a starter, as someone
+// filling it in would, leaving the prose comments alone.
+func uncommentExamples(body string, skip ...string) (string, int) {
+	lines := strings.Split(body, "\n")
+	n := 0
+	for i, line := range lines {
+		m := exampleLineRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		skipped := false
+		for _, key := range skip {
+			if strings.HasPrefix(m[2], key+":") {
+				skipped = true
+			}
+		}
+		if !skipped {
+			lines[i] = m[1] + m[2]
+			n++
+		}
+	}
+	return strings.Join(lines, "\n"), n
+}
+
+func TestStarterExamplesStillLoadOnceUncommented(t *testing.T) {
+	for _, starter := range Backends {
+		body, err := Starter(StarterOptions{Name: "probe", Backend: starter})
+		if err != nil {
+			t.Fatalf("Starter(%s): %v", starter, err)
+		}
+		filled, n := uncommentExamples(body, "template", "memory")
+		if n < 20 {
+			t.Fatalf("only %d example lines uncommented in the %s starter:\n%s", n, starter, filled)
+		}
+
+		dir := t.TempDir()
+		write(t, dir, "lid.yaml", filled)
+		for _, active := range Backends {
+			if _, err := LoadFor(dir, "", active); err != nil {
+				t.Errorf("the %s starter with its examples uncommented does not load for %s: %v\n%s", starter, active, err, filled)
+			}
+		}
 	}
 }
 
