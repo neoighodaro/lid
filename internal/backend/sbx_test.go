@@ -1202,7 +1202,7 @@ func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
 	if err != nil {
 		t.Skip("no home directory")
 	}
-	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - ~/docs:ro\n  - /data:/workspace/data\n")
+	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - ~/docs\n  - /data:/workspace/data:rw\n")
 
 	argv := sbxCreateArgv(cfg)
 	want := []string{cfg.ProjectDir, filepath.Join(home, "docs") + ":ro", "/data:/workspace/data"}
