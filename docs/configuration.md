@@ -116,12 +116,12 @@ clone: true
 
 ### `extra_workspaces`
 
-sbx only. Host directories mounted beside the project. Write each one as `HOST`, `HOST:ro`, `HOST:SANDBOX_PATH` or `HOST:SANDBOX_PATH:ro`. Host paths start with `/` or `~`, and sandbox paths are absolute. Without a `SANDBOX_PATH`, the directory keeps its host path inside the sandbox. On nono, grant host directories with `paths` instead.
+sbx only. Host directories mounted beside the project. Write each one as `HOST` or `HOST:SANDBOX_PATH`. Mounts are read-only; add `:rw` to the end of an entry to let the sandbox write to it. A trailing `:ro` is also accepted. Host paths start with `/` or `~`, and sandbox paths are absolute. Without a `SANDBOX_PATH`, the directory keeps its host path inside the sandbox. On nono, grant host directories with `paths` instead.
 
 ```yaml
 extra_workspaces:
-  - ~/Developer/shared-lib:ro
-  - ~/datasets:/workspace/data
+  - ~/Developer/shared-lib
+  - ~/datasets:/workspace/data:rw
 ```
 
 ### `resources.cpus`

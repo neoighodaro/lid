@@ -153,6 +153,6 @@ backends:
     #   cpus: 4
     #   memory: 8g
 
-    # Host directories mounted beside the project.
+    # Host directories mounted beside the project, read-only unless they end in :rw.
     extra_workspaces:
-      # - ~/Developer/shared-lib:ro
+      # - ~/Developer/shared-lib

@@ -211,8 +211,8 @@ func (r Resources) IsSet() bool {
 }
 
 // ExtraWorkspace is a host directory mounted into an sbx sandbox beside the
-// project, written as sbx takes it: HOST, HOST:ro, HOST:SANDBOX_PATH or
-// HOST:SANDBOX_PATH:ro.
+// project as HOST or HOST:SANDBOX_PATH, read-only unless it ends in :rw. A
+// trailing :ro is accepted and changes nothing.
 type ExtraWorkspace struct {
 	Host     string
 	Sandbox  string
@@ -221,10 +221,10 @@ type ExtraWorkspace struct {
 
 func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
 	parts := strings.Split(entry, ":")
-	w := ExtraWorkspace{Host: parts[0]}
+	w := ExtraWorkspace{Host: parts[0], ReadOnly: true}
 	rest := parts[1:]
-	if n := len(rest); n > 0 && rest[n-1] == "ro" {
-		w.ReadOnly = true
+	if n := len(rest); n > 0 && (rest[n-1] == "ro" || rest[n-1] == "rw") {
+		w.ReadOnly = rest[n-1] == "ro"
 		rest = rest[:n-1]
 	}
 	if len(rest) == 1 {
@@ -232,7 +232,7 @@ func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
 	}
 	if len(rest) > 1 || (len(rest) == 1 && !filepath.IsAbs(w.Sandbox)) {
 		return ExtraWorkspace{}, failure.New("extra workspace %q is not a workspace mount", entry).
-			WithFix("write it as HOST, HOST:ro, HOST:SANDBOX_PATH or HOST:SANDBOX_PATH:ro, with absolute paths")
+			WithFix("write it as HOST or HOST:SANDBOX_PATH, with absolute paths, and add :rw to make it writable")
 	}
 	if strings.TrimSpace(w.Host) == "" {
 		return ExtraWorkspace{}, failure.New("extra workspace %q has no host path", entry).

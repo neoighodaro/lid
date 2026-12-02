@@ -127,12 +127,12 @@ backends:
     #   cpus: 4
     #   memory: 8g
 
-    # Host directories mounted beside the project: HOST, HOST:ro,
-    # HOST:SANDBOX_PATH or HOST:SANDBOX_PATH:ro. Without a SANDBOX_PATH the
-    # directory keeps its host path inside the sandbox.
+    # Host directories mounted beside the project, read-only unless they end
+    # in :rw: HOST or HOST:SANDBOX_PATH. Without a SANDBOX_PATH the directory
+    # keeps its host path inside the sandbox.
     extra_workspaces:
-      # - ~/Developer/shared-lib:ro
-      # - ~/datasets:/workspace/data
+      # - ~/Developer/shared-lib
+      # - ~/datasets:/workspace/data:rw
 
     # System packages, installed with apt-get.
     packages:

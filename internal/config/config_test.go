@@ -1559,17 +1559,19 @@ func TestResourcesRejectsBadValues(t *testing.T) {
 
 func TestParseExtraWorkspace(t *testing.T) {
 	for entry, want := range map[string]ExtraWorkspace{
-		"/data":                    {Host: "/data"},
+		"/data":                    {Host: "/data", ReadOnly: true},
 		"/data:ro":                 {Host: "/data", ReadOnly: true},
-		"~/docs:/workspace/docs":   {Host: "~/docs", Sandbox: "/workspace/docs"},
+		"/data:rw":                 {Host: "/data"},
+		"~/docs:/workspace/docs":   {Host: "~/docs", Sandbox: "/workspace/docs", ReadOnly: true},
 		"/data:/workspace/data:ro": {Host: "/data", Sandbox: "/workspace/data", ReadOnly: true},
+		"/data:/workspace/data:rw": {Host: "/data", Sandbox: "/workspace/data"},
 	} {
 		got, err := ParseExtraWorkspace(entry)
 		if err != nil || got != want {
 			t.Errorf("ParseExtraWorkspace(%q) = %+v, %v; want %+v", entry, got, err, want)
 		}
 	}
-	for _, entry := range []string{"", "docs", "/data:rw", "/data:workspace", "/a:/b:/c"} {
+	for _, entry := range []string{"", "docs", "/data:workspace", "/a:/b:/c", "/data:ro:rw"} {
 		if _, err := ParseExtraWorkspace(entry); err == nil {
 			t.Errorf("ParseExtraWorkspace(%q) succeeded, want an error", entry)
 		}
