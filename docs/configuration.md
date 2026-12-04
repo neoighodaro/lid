@@ -230,7 +230,7 @@ bridges:
 
 ### `env`
 
-Both backends. Inline environment variables. These override `env_file`.
+Both backends. Inline environment variables. These override `env_file`. lid also sets a few variables of its own, such as `IS_SANDBOX`, which override both: see [Inside the sandbox](backends.md#inside-the-sandbox).
 
 ```yaml
 env:

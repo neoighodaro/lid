@@ -680,12 +680,10 @@ func (n nono) Render(cfg *config.Config) (string, error) {
 		},
 	}
 	profile.Filesystem = nonoFilesystemFor(cfg)
-	for name, value := range handoffEnv(cfg) {
+	for name, value := range sandboxEnv(cfg, config.BackendNono) {
 		env[name] = value
 	}
-	if len(env) > 0 {
-		profile.Environment = &nonoEnvironment{SetVars: env}
-	}
+	profile.Environment = &nonoEnvironment{SetVars: env}
 
 	body, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {

@@ -248,11 +248,13 @@ func TestNonoProfileInjectsTheResolvedEnvironment(t *testing.T) {
 	}
 }
 
-func TestNonoProfileOmitsAnEmptyEnvironment(t *testing.T) {
+func TestNonoProfileMarksTheSandbox(t *testing.T) {
 	profile := profileOf(t, "name: api\nbackend: nono\n")
 
-	if _, ok := profile["environment"]; ok {
-		t.Errorf("environment is present with nothing configured: %v", profile["environment"])
+	env, _ := profile["environment"].(map[string]any)
+	vars, _ := env["set_vars"].(map[string]any)
+	if vars["IS_SANDBOX"] != "1" || vars["LID_BACKEND"] != "nono" {
+		t.Errorf("set_vars = %v, want IS_SANDBOX=1 and LID_BACKEND=nono", vars)
 	}
 }
 
