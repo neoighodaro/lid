@@ -10,12 +10,12 @@ INSTALL_DIR ?= $(HOME)/Developer/bin
 
 PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64
 
-# Builds the ./lid artifact. Host only: inside the sandbox this would write
-# a Linux binary the Mac cannot exec.
+# Builds the ./lid artifact. Not inside an sbx sandbox: that would write a
+# Linux binary the Mac cannot exec. nono runs on the Mac, so it may build.
 build:
-	@if [ "$(IS_SANDBOX)" = "1" ]; then \
+	@if [ "$(IS_SANDBOX)" = "1" ] && [ "$(LID_BACKEND)" = "sbx" ]; then \
 		echo "make build writes ./lid for this Mac."; \
-		echo "Inside the sandbox that produces a Linux binary macOS cannot exec."; \
+		echo "Inside an sbx sandbox that produces a Linux binary macOS cannot exec."; \
 		echo "Run 'make mac' instead, or build on the host."; \
 		exit 1; \
 	fi
