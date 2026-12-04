@@ -206,6 +206,17 @@ func TestSbxCreatePassesTheResolvedEnvironment(t *testing.T) {
 	}
 }
 
+func TestSbxCreateMarksTheSandbox(t *testing.T) {
+	f := &sbxFake{}
+
+	if _, err := Get(config.BackendSbx).Provision(f.host(), sbxCfg(t, "name: api\n"), Options{}); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	if !f.ran("sbx create", "-e IS_SANDBOX=1") || !f.ran("sbx create", "-e LID_BACKEND=sbx") {
+		t.Errorf("the sandbox markers were not passed\ncalls: %v", f.calls)
+	}
+}
+
 func TestSbxCreatePublishesTheConfiguredPorts(t *testing.T) {
 	f := &sbxFake{}
 

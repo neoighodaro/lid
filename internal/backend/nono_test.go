@@ -248,11 +248,13 @@ func TestNonoProfileInjectsTheResolvedEnvironment(t *testing.T) {
 	}
 }
 
-func TestNonoProfileOmitsAnEmptyEnvironment(t *testing.T) {
+func TestNonoProfileMarksTheSandbox(t *testing.T) {
 	profile := profileOf(t, "name: api\nbackend: nono\n")
 
-	if _, ok := profile["environment"]; ok {
-		t.Errorf("environment is present with nothing configured: %v", profile["environment"])
+	env, _ := profile["environment"].(map[string]any)
+	vars, _ := env["set_vars"].(map[string]any)
+	if vars["IS_SANDBOX"] != "1" || vars["LID_BACKEND"] != "nono" {
+		t.Errorf("set_vars = %v, want IS_SANDBOX=1 and LID_BACKEND=nono", vars)
 	}
 }
 
@@ -504,6 +506,9 @@ func TestNonoGrantsNothingForARuntimeTheConfigDoesNotDeclare(t *testing.T) {
 	if !hasGroup(fs["allow"], "$HOME/go/pkg") {
 		t.Errorf("go is declared but its module cache is read-only, so 'go build' cannot populate it: %v", fs)
 	}
+	if !hasGroup(fs["allow"], "$HOME/Library/Caches/go-build") || !hasGroup(fs["allow"], "$HOME/.cache/go-build") {
+		t.Errorf("go is declared but its build cache is read-only, so 'go build' cannot write to it: %v", fs)
+	}
 	if hasGroup(fs["allow"], "$HOME/.npm") {
 		t.Errorf("a go-only project was granted the node cache: %v", fs)
 	}
@@ -543,7 +548,7 @@ func TestNonoRuntimeGrantsKeepAFixedOrder(t *testing.T) {
 			t.Fatalf("the grant order shifted between renders: %v then %v", first, got)
 		}
 	}
-	if strings.Join(first, ",") != "$HOME/go/pkg,$HOME/.npm,$HOME/.cargo" {
+	if strings.Join(first, ",") != "$HOME/go/pkg,$HOME/Library/Caches/go-build,$HOME/.cache/go-build,$HOME/.npm,$HOME/.cargo" {
 		t.Errorf("grants are not in config.Runtimes order: %v", first)
 	}
 }

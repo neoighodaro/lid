@@ -84,7 +84,7 @@ var nonoAgentCommands = map[string][]string{
 
 var nonoRuntimeWrites = map[string][]string{
 	"bun":    {"$HOME/.bun/install/cache"},
-	"go":     {"$HOME/go/pkg"},
+	"go":     {"$HOME/go/pkg", "$HOME/Library/Caches/go-build", "$HOME/.cache/go-build"},
 	"node":   {"$HOME/.npm"},
 	"pnpm":   {"$HOME/Library/pnpm/store", "$HOME/.local/share/pnpm/store", "$HOME/.config/pnpm"},
 	"python": {"$HOME/.local/share/uv"},
@@ -680,12 +680,10 @@ func (n nono) Render(cfg *config.Config) (string, error) {
 		},
 	}
 	profile.Filesystem = nonoFilesystemFor(cfg)
-	for name, value := range handoffEnv(cfg) {
+	for name, value := range sandboxEnv(cfg, config.BackendNono) {
 		env[name] = value
 	}
-	if len(env) > 0 {
-		profile.Environment = &nonoEnvironment{SetVars: env}
-	}
+	profile.Environment = &nonoEnvironment{SetVars: env}
 
 	body, err := json.MarshalIndent(profile, "", "  ")
 	if err != nil {

@@ -20,6 +20,17 @@ Use **nono** when you want the agent to use the tools already on your machine wi
 
 `lid init nono` writes a nono starter config. Every starter has a `backends:` section for both backends, so to try a project on the other backend without editing the config, run `lid start nono` or `lid start sbx`. lid remembers that choice for the project until `lid stop`. Keys that only one backend uses go under [`backends:`](configuration.md#backends).
 
+## Inside the sandbox
+
+Both backends set these variables for the agent, so scripts and tools can tell they are sandboxed:
+
+| Variable | Value |
+|---|---|
+| `IS_SANDBOX` | `1` |
+| `LID_BACKEND` | `sbx` or `nono` |
+
+With [`handoff`](configuration.md#handoffenabled) on, the agent also gets `LID_SANDBOX` and `LID_HANDOFF_URL`. These win over the same names in `env` or `env_file`.
+
 ## sbx
 
 Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.

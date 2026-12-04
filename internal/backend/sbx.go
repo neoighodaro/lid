@@ -440,7 +440,7 @@ func sbxCreateArgv(cfg *config.Config) []string {
 	if err != nil {
 		env = map[string]string{}
 	}
-	for name, value := range handoffEnv(cfg) {
+	for name, value := range sandboxEnv(cfg, config.BackendSbx) {
 		env[name] = value
 	}
 	names := make([]string, 0, len(env))
