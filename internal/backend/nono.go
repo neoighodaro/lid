@@ -84,7 +84,7 @@ var nonoAgentCommands = map[string][]string{
 
 var nonoRuntimeWrites = map[string][]string{
 	"bun":    {"$HOME/.bun/install/cache"},
-	"go":     {"$HOME/go/pkg"},
+	"go":     {"$HOME/go/pkg", "$HOME/Library/Caches/go-build", "$HOME/.cache/go-build"},
 	"node":   {"$HOME/.npm"},
 	"pnpm":   {"$HOME/Library/pnpm/store", "$HOME/.local/share/pnpm/store", "$HOME/.config/pnpm"},
 	"python": {"$HOME/.local/share/uv"},

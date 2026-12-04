@@ -83,7 +83,7 @@ php:
 
 ### `runtimes`
 
-Both backends. A map of runtime to version. On sbx, lid installs that version in the image. On nono, lid installs nothing: declaring a runtime grants the host's toolchain and lets its package manager write to its cache.
+Both backends. A map of runtime to version. On sbx, lid installs that version in the image. On nono, lid installs nothing: declaring a runtime grants the host's toolchain and lets its package manager write to its cache. For `go` that is both the module cache and the build cache.
 
 Known runtimes: `bun`, `go`, `node`, `php`, `pnpm`, `python`, `rust`. `pnpm` needs `node`. `lid init` declares `node` and `python`, unless `lid init sbx --runtimes` pins others. A major version alone, like `node: "24"` or `python: "3"`, installs the newest release of it when the image is built.
 
