@@ -315,7 +315,7 @@ func TestStarterConfigSuggestsInstallableRuntimeVersions(t *testing.T) {
 func TestRenderSelectsTheLocaleItGenerates(t *testing.T) {
 	out := render(t, "name: lid\n")
 
-	locale := regexp.MustCompile(`locale\.gen && locale-gen`)
+	locale := regexp.MustCompile(`/etc/locale\.gen;? }? \\\n && locale-gen`)
 	if !locale.MatchString(out) {
 		t.Fatalf("locale generation changed shape, update this test:\n%s", out)
 	}
@@ -323,6 +323,50 @@ func TestRenderSelectsTheLocaleItGenerates(t *testing.T) {
 		t.Errorf("locale is generated but never selected, so the sandbox runs under C:\n%s", out)
 	}
 }
+
+func TestRenderEnablesTheLocaleWhetherOrNotLocaleGenExists(t *testing.T) {
+	out := render(t, "name: lid\n")
+	first := strings.Index(out, "/etc/locale.gen")
+	end := strings.Index(out, "&& locale-gen")
+	if first < 0 || end < first {
+		t.Fatalf("locale setup changed shape, update this test:\n%s", out)
+	}
+	start := strings.LastIndex(out[:first], "&& ") + len("&& ")
+
+	for name, existing := range map[string]*string{
+		"missing on Debian hardened images": nil,
+		"commented out on Ubuntu":           ptr("# en_US ISO-8859-1\n# en_US.UTF-8 UTF-8\n# fr_FR.UTF-8 UTF-8\n"),
+		"already enabled":                   ptr("en_US.UTF-8 UTF-8\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "locale.gen")
+			if existing != nil {
+				if err := os.WriteFile(path, []byte(*existing), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := strings.ReplaceAll(out[start:end], "/etc/locale.gen", path)
+			if output, err := exec.Command("sh", "-c", script).CombinedOutput(); err != nil {
+				t.Fatalf("locale setup failed: %v\n%s\nscript:\n%s", err, output, script)
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enabled := 0
+			for _, line := range strings.Split(string(body), "\n") {
+				if line == "en_US.UTF-8 UTF-8" {
+					enabled++
+				}
+			}
+			if enabled != 1 {
+				t.Errorf("en_US.UTF-8 enabled %d times, want 1:\n%s", enabled, body)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
 
 func TestRenderNamesTheConfigWhenARuntimeVersionIsWrong(t *testing.T) {
 	cfg := cfgFor(t, "name: lid\nruntimes:\n  php: \"8.5.1\"\n")

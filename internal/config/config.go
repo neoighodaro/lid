@@ -25,7 +25,7 @@ const AgentClaudeCode = "claude-code"
 const (
 	DefaultAgent       = AgentClaudeCode
 	DefaultBackend     = BackendSbx
-	DefaultBaseImage   = "docker/sandbox-templates:claude-code-minimal"
+	DefaultBaseImage   = "sbx/claude:latest"
 	DefaultHandoffPort = 8787
 	MaxNameLen         = 63
 )

@@ -11,7 +11,7 @@ func (pnpm) Validate(version string) error {
 }
 
 func (pnpm) RootBlock(version string) string {
-	return fmt.Sprintf("RUN npm install -g pnpm@%s", version)
+	return fmt.Sprintf(`RUN npm install -g pnpm@%s && { [ -z "$NPM_CONFIG_PREFIX" ] || chown -R agent:agent "$NPM_CONFIG_PREFIX"; }`, version)
 }
 
 func (pnpm) AgentBlock(string) string { return "" }
