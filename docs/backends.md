@@ -36,6 +36,7 @@ With [`handoff`](configuration.md#handoffenabled) on, the agent also gets `LID_S
 Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 
 - `lid build` builds the image, and `lid start` builds it too when needed.
+- The image builds on [`base_image`](configuration.md#base_image), `sbx/claude:latest` by default, and pulls the newest base on every build. A sandbox keeps the base it was built with until `lid start --rebuild`.
 - `lid start --rebuild` replaces the sandbox. `lid restart` does the same after asking first. Both destroy anything in the sandbox that isn't part of your project.
 - `lid network allow <host>` opens a host on the running sandbox, and `--persist` saves it to the config.
 - `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote.

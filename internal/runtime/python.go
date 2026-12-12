@@ -16,8 +16,8 @@ func (python) Validate(version string) error {
 // RootBlock is empty: python is installed per-user via uv (see AgentBlock).
 //
 // Installing it with apt only works when the requested minor happens to match
-// the base image's distro default, since Ubuntu ships exactly one python3 minor
-// per release. uv installs any pinned version from python-build-standalone.
+// the base image's distro default, since a distro ships one python3 minor per
+// release. uv installs any pinned version from python-build-standalone.
 func (python) RootBlock(string) string { return "" }
 
 func (python) AgentBlock(version string) string {

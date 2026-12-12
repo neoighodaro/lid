@@ -239,20 +239,48 @@ func TestPHPOnlySupportsWhatTheBaseImageCarries(t *testing.T) {
 		t.Errorf("php 8.5 rejected: %v", err)
 	}
 	if err := php.Validate("8.4"); err == nil {
-		t.Error("php 8.4 accepted, but ubuntu 26.04 carries no php8.4-cli")
+		t.Error("php 8.4 accepted, but lid only supports 8.5")
 	}
 }
 
-func TestPHPInstallsFromTheBaseImageRepos(t *testing.T) {
+func TestPHPAddsSuryOnlyOnDebianBeforeInstalling(t *testing.T) {
 	block := Get("php", Options{}).RootBlock("8.5")
 
-	for _, unwanted := range []string{"ppa:", "sources.list.d", "preferences.d", "Pin-Priority"} {
-		if strings.Contains(block, unwanted) {
-			t.Errorf("php reaches for a third-party repo (%s) it does not need:\n%s", unwanted, block)
+	for _, want := range []string{"set -e", ". /etc/os-release", `"$ID" = debian`, "$VERSION_CODENAME", "https://packages.sury.org/php/apt.gpg", "signed-by=/usr/share/keyrings/sury-php.gpg"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("block missing %q:\n%s", want, block)
 		}
 	}
-	if !strings.Contains(block, "php8.5-cli") {
-		t.Errorf("php does not install the cli:\n%s", block)
+	for _, unwanted := range []string{"ppa:", "preferences.d", "Pin-Priority", "trixie"} {
+		if strings.Contains(block, unwanted) {
+			t.Errorf("block contains %q:\n%s", unwanted, block)
+		}
+	}
+	repo := strings.Index(block, "packages.sury.org/php/ ")
+	install := strings.Index(block, "php8.5-cli")
+	if repo < 0 || install < 0 {
+		t.Fatalf("block lacks the sury source or the cli install:\n%s", block)
+	}
+	if update := strings.LastIndex(block[:install], "apt-get update"); update < repo {
+		t.Errorf("apt-get update must run after the sury source is added:\n%s", block)
+	}
+}
+
+func TestPHPStopsOnAFailedSurySetup(t *testing.T) {
+	block := Get("php", Options{}).RootBlock("8.5")
+	setE := strings.Index(block, "set -e")
+	branch := strings.Index(block, `if [ "$ID" = debian ]`)
+	if setE < 0 || branch < 0 || setE > branch {
+		t.Errorf("set -e must come before the Debian branch, so a failed sury setup fails the build:\n%s", block)
+	}
+}
+
+func TestPHPInstallsCurlBeforeFetchingTheSuryKey(t *testing.T) {
+	block := Get("php", Options{}).RootBlock("8.5")
+	ensure := strings.Index(block, "command -v curl >/dev/null ||")
+	fetch := strings.Index(block, "curl -fsSL https://packages.sury.org/php/apt.gpg")
+	if ensure < 0 || fetch < 0 || ensure > fetch {
+		t.Errorf("a Debian base without curl must get it before the key is fetched:\n%s", block)
 	}
 }
 
@@ -276,5 +304,17 @@ func TestPHPExplainsWhyAPatchVersionIsNotAllowed(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "must be one of") {
 		t.Errorf("error = %v, want it to explain the patch problem, not list minors", err)
+	}
+}
+
+func TestPnpmHandsTheNpmPrefixBackToTheAgent(t *testing.T) {
+	block := get(t, "pnpm").RootBlock("9.12.0")
+	install := strings.Index(block, "npm install -g pnpm@9.12.0")
+	chown := strings.Index(block, `chown -R agent:agent "$NPM_CONFIG_PREFIX"`)
+	if install < 0 || chown < install {
+		t.Errorf("pnpm must chown the npm prefix to agent after installing:\n%s", block)
+	}
+	if !strings.Contains(block, `[ -z "$NPM_CONFIG_PREFIX" ] ||`) {
+		t.Errorf("chown must be skipped when NPM_CONFIG_PREFIX is unset:\n%s", block)
 	}
 }

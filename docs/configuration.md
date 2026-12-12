@@ -49,7 +49,15 @@ Deprecated. Use `zellij.display_name` and `herdr.display_name`. It still names t
 
 ### `base_image`
 
-The image the generated Dockerfile builds on. Defaults to `docker/sandbox-templates:claude-code-minimal`.
+The image the generated Dockerfile builds on. Defaults to `sbx/claude:latest`, the Debian image (Docker Hardened Images) that `sbx run claude` uses. It ships `sbx-claude-hook`, which the hooks sbx writes into Claude's settings call. The older Ubuntu `docker/sandbox-templates:claude-code-minimal` doesn't have it, so with that image every prompt reports a failed hook.
+
+A project without `base_image` moves from that Ubuntu image to the Debian one on its next build. To stay on Ubuntu, for example because `packages` lists Ubuntu-only names, pin it:
+
+```yaml
+base_image: docker/sandbox-templates:claude-code-minimal
+```
+
+A Debian base needs `curl` for the `php` runtime; lid installs it there if it's missing.
 
 ### `template`
 
@@ -61,7 +69,7 @@ template: docker.io/my-org/custom-template:v1
 
 ### `packages`
 
-Debian packages installed with `apt-get`.
+Debian packages installed with `apt-get`. On the default base image these are Debian trixie package names, so a name that only exists on Ubuntu fails the build.
 
 ```yaml
 packages:
@@ -71,7 +79,7 @@ packages:
 
 ### `php.extensions`
 
-PHP extensions installed on top of `php-cli`. Needs the `php` runtime. Ignored on nono.
+PHP extensions installed on top of `php-cli`. Needs the `php` runtime. Ignored on nono. On a Debian base image, the default, lid installs PHP from [packages.sury.org](https://packages.sury.org/php/), so each extension is the `php8.5-<name>` package listed there.
 
 ```yaml
 php:

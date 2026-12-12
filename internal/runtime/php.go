@@ -51,7 +51,14 @@ func (p php) RootBlock(version string) string {
 		pkgs = append(pkgs, fmt.Sprintf("php%s-%s", version, ext))
 	}
 
-	return fmt.Sprintf(`RUN apt-get update \
+	return fmt.Sprintf(`RUN set -e; \
+    . /etc/os-release; \
+    if [ "$ID" = debian ]; then \
+      command -v curl >/dev/null || { apt-get update; apt-get install -y --no-install-recommends curl ca-certificates; }; \
+      curl -fsSL https://packages.sury.org/php/apt.gpg -o /usr/share/keyrings/sury-php.gpg; \
+      echo "deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ $VERSION_CODENAME main" > /etc/apt/sources.list.d/sury-php.list; \
+    fi; \
+    apt-get update \
  && apt-get install -y --no-install-recommends \
       %s \
  && rm -rf /var/lib/apt/lists/*

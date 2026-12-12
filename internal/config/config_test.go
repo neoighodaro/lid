@@ -261,8 +261,8 @@ func TestUnknownBackendErrorListsBackendsInStableOrder(t *testing.T) {
 func TestLoadDefaultsBaseImage(t *testing.T) {
 	cfg := loadBody(t, "name: lid\n")
 
-	if cfg.BaseImage != DefaultBaseImage {
-		t.Errorf("BaseImage = %q, want %q", cfg.BaseImage, DefaultBaseImage)
+	if cfg.BaseImage != "sbx/claude:latest" {
+		t.Errorf("BaseImage = %q, want sbx/claude:latest", cfg.BaseImage)
 	}
 }
 

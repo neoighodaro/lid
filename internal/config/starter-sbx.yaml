@@ -100,7 +100,7 @@ claude:
 backends:
   sbx:
     # Base image the generated Dockerfile builds on.
-    # base_image: docker/sandbox-templates:claude-code-minimal
+    # base_image: sbx/claude:latest
 
     # Custom template image, which skips Dockerfile generation. When set,
     # 'packages', 'runtimes' and 'bridges' are unavailable - install and wire
