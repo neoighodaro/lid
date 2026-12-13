@@ -1082,6 +1082,7 @@ type sbxStartHost struct {
 	list     string
 	hash     string
 	settings string
+	memory   string
 	paneID   string
 	herdrID  string
 	stdin    io.Reader
@@ -1161,6 +1162,8 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 		return []byte(h.list), nil
 	case strings.Contains(line, "sbx ls"):
 		return []byte(h.sandbox + "\n"), nil
+	case strings.Contains(line, ".claude/projects/"):
+		return []byte(h.memory), nil
 	case strings.Contains(line, ".lid-config-hash"):
 		if h.hash == "" {
 			return nil, errors.New("exit status 1")

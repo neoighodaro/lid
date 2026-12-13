@@ -44,6 +44,9 @@ func WriteDockerfile(cfg *config.Config) (string, error) {
 	if err := copyMarketplaces(cfg, kitDir); err != nil {
 		return "", err
 	}
+	if err := writeLidPlugin(cfg, kitDir); err != nil {
+		return "", err
+	}
 	return kitDir, nil
 }
 

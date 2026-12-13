@@ -29,7 +29,7 @@ Both backends set these variables for the agent, so scripts and tools can tell t
 | `IS_SANDBOX` | `1` |
 | `LID_BACKEND` | `sbx` or `nono` |
 
-With [`handoff`](configuration.md#handoffenabled) on, the agent also gets `LID_SANDBOX` and `LID_HANDOFF_URL`. These win over the same names in `env` or `env_file`.
+With [`handoff`](configuration.md#handoffenabled) on, the agent also gets `LID_SANDBOX` and `LID_HANDOFF_URL`. On sbx it also gets `LID_PROJECT_DIR`, the project's path, which `lid-memory` uses to find `.config/lid/memory/`. These win over the same names in `env` or `env_file`.
 
 ## sbx
 
@@ -38,9 +38,21 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 - `lid build` builds the image, and `lid start` builds it too when needed.
 - The image builds on [`base_image`](configuration.md#base_image), `sbx/claude:latest` by default, and pulls the newest base on every build. A sandbox keeps the base it was built with until `lid start --rebuild`.
 - `lid start --rebuild` replaces the sandbox. `lid restart` does the same after asking first. Both destroy anything in the sandbox that isn't part of your project.
+- The agent's memory lives in the sandbox, so a rebuild loses it unless it is retained. See [Keeping memory across rebuilds](#keeping-memory-across-rebuilds).
 - `lid network allow <host>` opens a host on the running sandbox, and `--persist` saves it to the config.
 - `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote.
 - With [`herdr.panes`](configuration.md#herdrpanes), the sandbox reaches lid's pane listener through `host.docker.internal`, using a network rule lid adds for the session and removes afterwards.
+
+### Keeping memory across rebuilds
+
+With the Claude agent, every image lid builds includes a `lid` plugin with two skills and a `lid-memory` helper:
+
+- `/lid:memory-retain` has the agent read its memory and stop if anything looks sensitive. It then copies the memory into `.config/lid/memory/` in the project. The helper refuses anything that looks like a key or token, and adds `.config/lid/memory/` to `.gitignore` when it isn't ignored yet. Retaining copies, so the memory stays in the sandbox too.
+- `/lid:memory-restore` moves retained memory back into the new sandbox's memory folder and removes `.config/lid/memory/`. When a file exists in both places with different contents, nothing is moved until the agent has merged them.
+- When a session starts and `.config/lid/memory/` holds memory, a hook tells the agent to ask you straight away whether to restore it.
+- Before `lid start --rebuild` or `lid shell --rebuild` replaces a sandbox, lid checks for memory that no retained copy matches. If it finds any, lid asks before going ahead. `lid restart` puts the same warning in its own question, and `lid restart --force` prints the warning and then goes ahead.
+
+With `clone: true` the project lives in the sandbox too, so memory cannot be retained there. A custom `template` gets neither the plugin nor the helper.
 
 ## nono
 

@@ -11,6 +11,7 @@ import (
 	"github.com/neoighodaro/lid/internal/app"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/template"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -89,7 +90,7 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 		return failure.New("cannot write the starter config").At(path).WithFix("%v", err)
 	}
 
-	if err := ensureGitignored(a.Cwd, kitIgnoreEntry); err != nil {
+	if err := ensureGitignored(a.Cwd, kitIgnoreEntry, template.MemoryIgnore); err != nil {
 		return err
 	}
 
@@ -125,7 +126,7 @@ func initName(cwd, flag string) (string, error) {
 	return name, nil
 }
 
-func ensureGitignored(projectDir, entry string) error {
+func ensureGitignored(projectDir string, entries ...string) error {
 	if _, err := os.Stat(filepath.Join(projectDir, ".git")); err != nil {
 		return nil
 	}
@@ -137,7 +138,13 @@ func ensureGitignored(projectDir, entry string) error {
 	}
 
 	content := string(existing)
-	if strings.Contains(content, entry) {
+	var missing []string
+	for _, entry := range entries {
+		if !strings.Contains(content, entry) {
+			missing = append(missing, entry)
+		}
+	}
+	if len(missing) == 0 {
 		return nil
 	}
 
@@ -150,7 +157,9 @@ func ensureGitignored(projectDir, entry string) error {
 		b.WriteString("\n")
 	}
 	b.WriteString("# lid\n")
-	b.WriteString(entry + "\n")
+	for _, entry := range missing {
+		b.WriteString(entry + "\n")
+	}
 
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return failure.New("cannot update .gitignore").At(path).WithFix("%v", err)

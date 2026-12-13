@@ -1,0 +1,14 @@
+{
+  "name": "lid",
+  "description": "lid's own plugin, installed in every sandbox lid builds",
+  "owner": {
+    "name": "lid"
+  },
+  "plugins": [
+    {
+      "name": "lid",
+      "source": "./lid",
+      "description": "Skills lid puts in every sandbox it builds"
+    }
+  ]
+}

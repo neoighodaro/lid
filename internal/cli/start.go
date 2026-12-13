@@ -104,6 +104,10 @@ func start(cmd *cobra.Command, a *app.App, args []string, opts startOptions) err
 		return err
 	}
 
+	if opts.rebuild && !confirmMemoryLoss(a, b, cfg) {
+		return nil
+	}
+
 	nameTab(a, cfg)
 
 	return runAgent(cmd, a, b, cfg, backend.Options{Rebuild: opts.rebuild}, agentArgs)

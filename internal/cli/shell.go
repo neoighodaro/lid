@@ -40,6 +40,10 @@ func newShellCommand(a *app.App) *cobra.Command {
 				}
 			}
 
+			if rebuild && !confirmMemoryLoss(a, b, cfg) {
+				return nil
+			}
+
 			provisioned, err := provisionSandbox(cmd, a, b, cfg, backend.Options{Rebuild: rebuild})
 			if err != nil {
 				return err

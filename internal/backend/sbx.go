@@ -19,6 +19,7 @@ const (
 	claudeSettingsFile = ".claude/settings.json"
 	claudeMemoryFile   = ".claude/CLAUDE.md"
 	sbxShellRCFile     = ".lid-shellrc"
+	sbxProjectDirVar   = "LID_PROJECT_DIR"
 	sbxMinVersion      = "0.54.0"
 )
 
@@ -443,6 +444,7 @@ func sbxCreateArgv(cfg *config.Config) []string {
 	for name, value := range sandboxEnv(cfg, config.BackendSbx) {
 		env[name] = value
 	}
+	env[sbxProjectDirVar] = cfg.ProjectDir
 	names := make([]string, 0, len(env))
 	for name := range env {
 		names = append(names, name)
