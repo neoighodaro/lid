@@ -33,6 +33,11 @@ type data struct {
 	Bridges          bool
 	BridgeScriptPath string
 	SessionHook      []string
+	LidPluginDir     string
+	LidPluginRoot    string
+	LidPlugin        string
+	MemoryScriptFile string
+	MemoryScriptPath string
 }
 
 const BridgeScriptPath = "/usr/local/bin/lid-bridge"
@@ -78,9 +83,14 @@ func Render(cfg *config.Config) (string, error) {
 	}
 
 	d := data{
-		BaseImage: cfg.BaseImage,
-		Packages:  cfg.Packages,
-		Claude:    config.IsClaudeAgent(cfg.Agent),
+		BaseImage:        cfg.BaseImage,
+		Packages:         cfg.Packages,
+		Claude:           config.IsClaudeAgent(cfg.Agent),
+		LidPluginDir:     lidPluginDir,
+		LidPluginRoot:    LidPluginRoot,
+		LidPlugin:        LidPlugin,
+		MemoryScriptFile: memoryScriptFile,
+		MemoryScriptPath: MemoryScriptPath,
 	}
 	if d.Claude {
 		d.Plugins = cfg.Claude.Plugins

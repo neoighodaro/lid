@@ -217,6 +217,18 @@ func TestSbxCreateMarksTheSandbox(t *testing.T) {
 	}
 }
 
+func TestSbxCreateTellsTheSandboxWhereTheProjectIs(t *testing.T) {
+	f := &sbxFake{}
+	cfg := sbxCfg(t, "name: api\n")
+
+	if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	if !f.ran("sbx create", "-e LID_PROJECT_DIR="+cfg.ProjectDir) {
+		t.Errorf("lid-memory would not know where to retain memory\ncalls: %v", f.calls)
+	}
+}
+
 func TestSbxCreatePublishesTheConfiguredPorts(t *testing.T) {
 	f := &sbxFake{}
 

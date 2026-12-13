@@ -50,6 +50,15 @@ RUN {{ . }}
 
 {{ . }}
 {{- end }}
+{{- if .Claude }}
+
+USER root
+COPY {{ .MemoryScriptFile }} {{ .MemoryScriptPath }}
+RUN chmod +x {{ .MemoryScriptPath }}
+USER agent
+COPY --chown=agent {{ .LidPluginDir }} {{ .LidPluginRoot }}
+RUN claude plugin marketplace add {{ .LidPluginRoot }} && claude plugin install {{ .LidPlugin }}
+{{- end }}
 {{- if .Bridges }}
 
 USER root

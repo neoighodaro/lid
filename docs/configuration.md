@@ -116,7 +116,7 @@ workspace: /workspace
 
 ### `clone`
 
-sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load.
+sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
 ```yaml
 clone: true

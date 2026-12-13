@@ -50,6 +50,11 @@ func newRestartCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if state.Exists {
+				if files := unretainedMemory(a, b, cfg); len(files) > 0 {
+					warnUnretainedMemory(a, cfg, files)
+				}
+			}
 			if (state.Exists || other != "") && !force && !confirmReplace(a, cfg.Name) {
 				fmt.Fprintln(a.Err, ui.Err.Info.Render("Left the "+cfg.Name+" sandbox where it was"))
 				return nil
@@ -83,6 +88,10 @@ func confirmReplace(a *app.App, name string) bool {
 	if !entered {
 		fmt.Fprintln(a.Err)
 	}
+	return isYes(answer)
+}
+
+func isYes(answer string) bool {
 	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
 }
 

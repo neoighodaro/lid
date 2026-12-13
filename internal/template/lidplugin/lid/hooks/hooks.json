@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v lid-memory >/dev/null 2>&1 && lid-memory hook || true"
+          }
+        ]
+      }
+    ]
+  }
+}
