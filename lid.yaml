@@ -15,6 +15,7 @@ network:
   - docs.nvidia.com
 handoff:
   enabled: true
+supports_remote_control: true
 herdr:
   panes: true
 env:

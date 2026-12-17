@@ -64,6 +64,10 @@ handoff:
   enabled: false
   # url: http://host.docker.internal:8787
 
+# Warn at start when sbx would refuse Claude Code's /remote-control, and say
+# how to turn it on. sbx only: on nono, Remote Control needs no setup.
+supports_remote_control: true
+
 # What 'lid shell' opens. A one-off 'lid shell -- <command>' gets the directory
 # below; the aliases are for the interactive shell only.
 shell:

@@ -91,6 +91,7 @@ func configRows(cfg *config.Config) [][2]string {
 		{"scripts.on_start", strings.Join(cfg.Scripts.OnStart, ", ")},
 		{"herdr.panes", boolRow(cfg.Herdr.Panes)},
 		{"handoff", handoffRow(cfg)},
+		{"supports_remote_control", boolRow(cfg.RemoteControl)},
 		{"bridges", joinBridges(cfg.Bridges)},
 		{"mcp", strings.Join(cfg.MCP, ", ")},
 		{"shell.directory", cfg.Shell.Directory},

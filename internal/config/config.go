@@ -291,6 +291,7 @@ type Config struct {
 	Memory          string            `yaml:"memory"`
 	Herdr           Herdr             `yaml:"herdr"`
 	Handoff         Handoff           `yaml:"handoff"`
+	RemoteControl   bool              `yaml:"supports_remote_control"`
 	Bridges         []Bridge          `yaml:"bridges"`
 	MCP             []string          `yaml:"mcp"`
 	Resources       Resources         `yaml:"resources"`
@@ -944,6 +945,7 @@ func strippedJSON(doc map[string]any, fallback []byte) []byte {
 	delete(doc, "herdr")
 	delete(doc, "display_name")
 	delete(doc, "shell")
+	delete(doc, "supports_remote_control")
 	if claude, ok := doc["claude"].(map[string]any); ok {
 		delete(claude, "settings")
 		delete(claude, "theme")
