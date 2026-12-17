@@ -21,7 +21,10 @@ type sbxFake struct {
 	sandboxes []string
 	hash      string
 	mcp       []string
-	calls     [][]string
+	// remoteControl is what 'sbx settings get claude.remoteControl' prints;
+	// empty stands for a sbx too old to have the setting.
+	remoteControl string
+	calls         [][]string
 	// script, when set, answers the scripts lid runs in the sandbox; returning
 	// handled=false falls through to the default answers.
 	script func(script string) (out []byte, err error, handled bool)
@@ -48,6 +51,12 @@ func (f *sbxFake) host() Host {
 					version = "sbx version v" + sbxMinVersion + " 4bec4a5ce093466e54b034146965b143d065dc09"
 				}
 				return []byte(version + "\n"), nil
+			}
+			if len(argv) > 2 && argv[1] == "settings" && argv[2] == "get" {
+				if f.remoteControl == "" {
+					return []byte("unknown command \"settings\" for \"sbx\"\n"), errors.New("exit status 1")
+				}
+				return []byte(f.remoteControl + "\n"), nil
 			}
 			if len(argv) > 2 && argv[1] == "mcp" && argv[2] == "ls" {
 				return []byte(strings.Join(f.mcp, "\n") + "\n"), nil
@@ -1231,5 +1240,68 @@ func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
 	want := []string{cfg.ProjectDir, filepath.Join(home, "docs") + ":ro", "/data:/workspace/data"}
 	if got := argv[len(argv)-3:]; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("argv tail = %v, want %v", got, want)
+	}
+}
+
+func provisionRemoteControl(t *testing.T, f *sbxFake, yaml string, rebuild bool) []string {
+	t.Helper()
+	cfg := sbxCfg(t, yaml)
+	if !rebuild {
+		hash, err := cfg.FileHash()
+		if err != nil {
+			t.Fatalf("FileHash: %v", err)
+		}
+		f.sandboxes, f.hash = []string{"api"}, hash
+	}
+	provisioned, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	return provisioned.Warnings
+}
+
+// Without claude.remoteControl the sbx proxy withholds the credentials, and
+// /remote-control fails with a 403 that says nothing about why.
+func TestSbxWarnsWhenRemoteControlIsOff(t *testing.T) {
+	for _, rebuild := range []bool{false, true} {
+		f := &sbxFake{remoteControl: "false"}
+		warnings := provisionRemoteControl(t, f, "name: api\nsupports_remote_control: true\n", rebuild)
+		if len(warnings) != 1 || !strings.Contains(warnings[0], "sbx settings set claude.remoteControl true") {
+			t.Errorf("rebuild=%v: warnings = %v, want one naming the fix", rebuild, warnings)
+		}
+	}
+}
+
+func TestSbxSaysNothingWhenRemoteControlIsOn(t *testing.T) {
+	f := &sbxFake{remoteControl: "true"}
+	if warnings := provisionRemoteControl(t, f, "name: api\nsupports_remote_control: true\n", false); len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+}
+
+func TestSbxSaysNothingWhenItCannotReadTheRemoteControlSetting(t *testing.T) {
+	f := &sbxFake{}
+	if warnings := provisionRemoteControl(t, f, "name: api\nsupports_remote_control: true\n", false); len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none from a sbx without the setting", warnings)
+	}
+}
+
+func TestSbxLeavesRemoteControlAloneUnlessTheProjectUsesIt(t *testing.T) {
+	for _, yaml := range []string{"name: api\n", "name: api\nagent: codex\nsupports_remote_control: true\n"} {
+		f := &sbxFake{remoteControl: "false"}
+		provisionRemoteControl(t, f, yaml, false)
+		if f.ran("sbx settings") {
+			t.Errorf("%q: read the sbx setting\ncalls: %v", yaml, f.calls)
+		}
+	}
+}
+
+func TestSbxIgnoresRemoteControlForOtherAgents(t *testing.T) {
+	warnings, err := Get(config.BackendSbx).Validate(sbxCfg(t, "name: api\nagent: codex\nsupports_remote_control: true\n"))
+	if err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "ignoring supports_remote_control") {
+		t.Errorf("warnings = %v, want supports_remote_control ignored for codex", warnings)
 	}
 }

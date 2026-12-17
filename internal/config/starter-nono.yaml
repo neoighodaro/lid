@@ -75,6 +75,10 @@ claude:
   settings:
     # alwaysThinkingEnabled: true
 
+# Warn at start when sbx would refuse Claude Code's /remote-control, and say
+# how to turn it on. sbx only: on nono, Remote Control needs no setup.
+supports_remote_control: true
+
 # What 'lid shell' opens. On nono, set either key and the shell becomes bash,
 # so it can be handed an init file; leave both unset and you keep your own.
 shell:

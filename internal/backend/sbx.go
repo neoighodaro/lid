@@ -65,6 +65,7 @@ func (sbx) Validate(cfg *config.Config) ([]string, error) {
 		{fmt.Sprintf("the %s agent gets no agent-specific setup", cfg.Agent), []field{
 			{"claude", cfg.Claude.IsSet() && !config.IsClaudeAgent(cfg.Agent)},
 			{"memory", cfg.Memory != "" && !config.IsClaudeAgent(cfg.Agent)},
+			{"supports_remote_control", cfg.RemoteControl && !config.IsClaudeAgent(cfg.Agent)},
 		}},
 		{"nothing installs them without the php runtime", []field{
 			{"php.extensions", len(cfg.PHP.Extensions) > 0 && !hasPHP},
@@ -102,7 +103,7 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 	if sbxExists(h, cfg) {
 		if !opts.Rebuild {
 			current, err := sbxCurrentHash(h, cfg)
-			return Provisioned{Path: image, Ref: cfg.Name, Stale: err == nil && current != hash}, nil
+			return Provisioned{Path: image, Ref: cfg.Name, Stale: err == nil && current != hash, Warnings: sbxRemoteControlWarnings(h, cfg)}, nil
 		}
 		if err := h.exec([]string{"sbx", "rm", "-f", cfg.Name}); err != nil {
 			return Provisioned{}, failure.New("cannot remove the %s sandbox", cfg.Name).
@@ -133,7 +134,23 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 			WithFix("the output above says why; %v", err)
 	}
 
-	return Provisioned{Path: image, Ref: cfg.Name, Changed: true, Warnings: warnings}, nil
+	return Provisioned{Path: image, Ref: cfg.Name, Changed: true, Warnings: append(warnings, sbxRemoteControlWarnings(h, cfg)...)}, nil
+}
+
+// sbxRemoteControlWarnings says when the sbx proxy will refuse Remote Control.
+// It supplies the credentials only while claude.remoteControl is on, and
+// without them /remote-control fails with an HTTP 403 that names nothing. A
+// sbx too old to have the setting, or one that prints anything but false, gets
+// no warning rather than a wrong one.
+func sbxRemoteControlWarnings(h Host, cfg *config.Config) []string {
+	if !cfg.RemoteControl || !config.IsClaudeAgent(cfg.Agent) {
+		return nil
+	}
+	out, err := h.output([]string{"sbx", "settings", "get", "claude.remoteControl"})
+	if err != nil || strings.TrimSpace(out) != "false" {
+		return nil
+	}
+	return []string{"Remote Control is off in sbx, so /remote-control fails with HTTP 403; turn it on with 'sbx settings set claude.remoteControl true'"}
 }
 
 func sbxWithRegisteredMCP(h Host, cfg *config.Config) (*config.Config, []string, error) {

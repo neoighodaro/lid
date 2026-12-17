@@ -345,6 +345,20 @@ mcp:
   - my-server
 ```
 
+### `supports_remote_control`
+
+sbx only, and ignored on nono. Says the project uses Claude Code's `/remote-control`. On every `lid start`, lid runs `sbx settings get claude.remoteControl` and warns when it is off. sbx supplies Remote Control credentials to sandboxes only while that setting is on, and without them `/remote-control` fails with `Remote Control server rejected the request (HTTP 403)`. The setting covers every sandbox on your host, so lid reports it and leaves turning it on to you:
+
+```bash
+sbx settings set claude.remoteControl true
+```
+
+On nono, the agent runs as your own Claude Code, so Remote Control needs no setup.
+
+```yaml
+supports_remote_control: true
+```
+
 ## Herdr panes
 
 ### `herdr.panes`
