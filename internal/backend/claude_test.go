@@ -174,14 +174,25 @@ func TestPrepareAgentSaysWhatWentWrongWhenTheSandboxCannotBeReached(t *testing.T
 	}
 }
 
-func TestPrepareAgentDoesNothingForAConfigWithNoClaudeSettings(t *testing.T) {
+func TestPrepareAgentDoesNothingForATemplateConfigWithNoClaudeSettings(t *testing.T) {
 	f := &settingsFake{current: "{}"}
 
-	if err := Get("sbx").PrepareAgent(f.host(), sbxCfg(t, "name: api\n")); err != nil {
+	if err := Get("sbx").PrepareAgent(f.host(), sbxCfg(t, "name: api\ntemplate: my-org/my-template:v1\n")); err != nil {
 		t.Fatalf("PrepareAgent: %v", err)
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("probed the sandbox with nothing to apply: %v", f.calls)
+	}
+}
+
+func TestPrepareAgentLeavesSettingsThatAlreadyEnableLidsPluginAlone(t *testing.T) {
+	f := &settingsFake{current: `{"enabledPlugins":{"lid@lid":true}}`}
+
+	if err := Get("sbx").PrepareAgent(f.host(), sbxCfg(t, "name: api\n")); err != nil {
+		t.Fatalf("PrepareAgent: %v", err)
+	}
+	if len(f.calls) != 1 {
+		t.Errorf("rewrote settings that already matched: %v", f.calls)
 	}
 }
 

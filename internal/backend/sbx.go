@@ -390,18 +390,23 @@ func sbxSteps(cfg *config.Config) [][]string {
 	return steps
 }
 
+// sbxDefaultSettings is what lid sets in the sandbox unless the config says
+// otherwise. sbx recreates settings.json when it creates a sandbox, which drops
+// the enabledPlugins entry the image build wrote for lid's own plugin, so lid
+// enables it again here; an image from a template has no such plugin.
 func sbxDefaultSettings(cfg *config.Config) map[string]any {
-	marketplace := dashboardMarketplace(cfg)
-	if marketplace == "" {
-		return nil
+	settings := map[string]any{}
+	if cfg.Template == "" {
+		settings["enabledPlugins"] = map[string]any{template.LidPlugin: true}
 	}
-	shim := fmt.Sprintf("%s/.claude/plugins/data/%s-%s/statusline.mjs", sbxHome, dashboardPlugin, marketplace)
-	return map[string]any{
-		"statusLine": map[string]any{
+	if marketplace := dashboardMarketplace(cfg); marketplace != "" {
+		shim := fmt.Sprintf("%s/.claude/plugins/data/%s-%s/statusline.mjs", sbxHome, dashboardPlugin, marketplace)
+		settings["statusLine"] = map[string]any{
 			"type":    "command",
 			"command": fmt.Sprintf("node %q", shim),
-		},
+		}
 	}
+	return settings
 }
 
 func sbxDashboardShimArgv(cfg *config.Config, marketplace string) []string {
