@@ -11,6 +11,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/template"
 )
 
 // sbxFake stands in for a machine with sbx and docker installed, recording
@@ -44,6 +45,9 @@ func (f *sbxFake) host() Host {
 				if out, err, handled := f.script(argv[len(argv)-1]); handled {
 					return out, err
 				}
+			}
+			if len(argv) > 1 && argv[1] == "exec" && strings.HasPrefix(argv[len(argv)-1], "cat \"$HOME/"+claudeSettingsFile+"\"") {
+				return []byte("{}\n"), nil
 			}
 			if len(argv) == 2 && argv[1] == "version" {
 				version := f.version
@@ -1303,5 +1307,58 @@ func TestSbxIgnoresRemoteControlForOtherAgents(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "ignoring supports_remote_control") {
 		t.Errorf("warnings = %v, want supports_remote_control ignored for codex", warnings)
+	}
+}
+
+// sbx recreates settings.json when it creates a sandbox, so the enabledPlugins
+// entry 'claude plugin install' wrote at build time is gone by the first start.
+func TestSbxEnablesLidsOwnPlugin(t *testing.T) {
+	f := &settingsFake{current: `{}`}
+	cfg := sbxCfg(t, "name: api\nagent: claude-code\n")
+
+	if err := (sbx{}).PrepareAgent(f.host(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	enabled, _ := f.written(t)["enabledPlugins"].(map[string]any)
+	if enabled[template.LidPlugin] != true {
+		t.Errorf("enabledPlugins = %v, want %s enabled", enabled, template.LidPlugin)
+	}
+}
+
+func TestSbxKeepsTheConfigsPluginsBesideLidsOwn(t *testing.T) {
+	f := &settingsFake{current: `{}`}
+	cfg := sbxCfg(t, "name: api\nagent: claude-code\nclaude:\n  plugins:\n    install:\n      - superpowers@claude-plugins-official\n")
+
+	if err := (sbx{}).PrepareAgent(f.host(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	enabled, _ := f.written(t)["enabledPlugins"].(map[string]any)
+	if enabled[template.LidPlugin] != true || enabled["superpowers@claude-plugins-official"] != true {
+		t.Errorf("enabledPlugins = %v, want both lid's plugin and the config's", enabled)
+	}
+}
+
+func TestSbxLetsTheConfigTurnLidsPluginOff(t *testing.T) {
+	f := &settingsFake{current: `{}`}
+	cfg := sbxCfg(t, "name: api\nagent: claude-code\nclaude:\n  settings:\n    enabledPlugins:\n      \"lid@lid\": false\n")
+
+	if err := (sbx{}).PrepareAgent(f.host(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	enabled, _ := f.written(t)["enabledPlugins"].(map[string]any)
+	if enabled[template.LidPlugin] != false {
+		t.Errorf("enabledPlugins = %v, want the config's false to win", enabled)
+	}
+}
+
+func TestSbxEnablesNoLidPluginInATemplateImage(t *testing.T) {
+	f := &settingsFake{current: `{}`}
+	cfg := sbxCfg(t, "name: api\nagent: claude-code\ntemplate: my-org/my-template:v1\nclaude:\n  settings:\n    model: x\n")
+
+	if err := (sbx{}).PrepareAgent(f.host(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, ok := f.written(t)["enabledPlugins"].(map[string]any); ok && enabled[template.LidPlugin] != nil {
+		t.Errorf("enabledPlugins = %v, want no lid plugin in an image lid did not build", enabled)
 	}
 }
