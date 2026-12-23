@@ -40,6 +40,20 @@ func (h Host) lookPath(name string) (string, error) {
 }
 
 func (h Host) output(argv []string) (string, error) {
+	out, err := h.capture(argv)
+	if err == nil || argv[0] != "sbx" || !strings.Contains(out, sbxMountDenied) {
+		return out, err
+	}
+	if _, refreshErr := h.capture([]string{"sbx", "policy", "refresh"}); refreshErr == nil {
+		out, err = h.capture(argv)
+	}
+	if err != nil && strings.Contains(out, sbxMountDenied) {
+		return sbxStillDenied, err
+	}
+	return out, err
+}
+
+func (h Host) capture(argv []string) (string, error) {
 	if h.Output != nil {
 		out, err := h.Output(argv)
 		return string(out), err

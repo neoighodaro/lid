@@ -520,6 +520,14 @@ const sbxSelfDir = "/"
 // words to say the rest.
 const sbxExecFix = "'lid status' says whether the sandbox is up; if it is, the line above is why the command could not run in it"
 
+// sbx denies every mount while its policy is out of date, which it is after the
+// Mac wakes until the daemon next reaches the Docker login. Its CLI words that
+// the same as a rule that forbids the mount, so lid refreshes before believing it.
+const (
+	sbxMountDenied = "mount policy denied"
+	sbxStillDenied = "sbx denies its mounts, and refreshing its policy did not help; check 'sbx login', or wait a minute if the Mac just woke"
+)
+
 func sbxReadHashArgv(cfg *config.Config) []string {
 	return []string{"sbx", "exec", "-w", sbxSelfDir, cfg.Name, "--", "cat", sbxConfigHash}
 }

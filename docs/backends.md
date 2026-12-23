@@ -40,6 +40,7 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 - `lid start --rebuild` replaces the sandbox. `lid restart` does the same after asking first. Both destroy anything in the sandbox that isn't part of your project.
 - The agent's memory lives in the sandbox, so a rebuild loses it unless it is retained. See [Keeping memory across rebuilds](#keeping-memory-across-rebuilds).
 - `lid network allow <host>` opens a host on the running sandbox, and `--persist` saves it to the config.
+- After your Mac wakes, sbx can deny every mount with `mount policy denied` until it refreshes its policy. When lid sees this on an existing sandbox, it runs `sbx policy refresh` and tries once more. If the mounts are still denied, check `sbx login`.
 - `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote.
 - With [`herdr.panes`](configuration.md#herdrpanes), the sandbox reaches lid's pane listener through `host.docker.internal`, using a network rule lid adds for the session and removes afterwards.
 
