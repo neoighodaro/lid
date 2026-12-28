@@ -42,7 +42,7 @@ claude:
     tui: default
     effortLevel: "medium"
     feedbackSurveyRate: 0
-    model: "claude-opus-5-5"
+    model: "claude-fable-5-2"
     alwaysThinkingEnabled: true
     remoteControlAtStartup: false
     defaultMode: auto

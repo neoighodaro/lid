@@ -11,7 +11,34 @@ There are two backends:
 
 ## Install
 
-Download the tarball for your platform from the [releases](https://github.com/neoighodaro/lid/releases), and put `lid` on your `PATH`. After that, `lid update` keeps it current.
+```sh
+curl -fsSL https://raw.githubusercontent.com/neoighodaro/lid/main/install.sh | sh
+```
+
+Or with [Homebrew](https://brew.sh), which also handles upgrades (`brew upgrade lid`):
+
+```sh
+brew install neoighodaro/lid/lid
+```
+
+The script puts the latest release for your Mac or Linux machine in `~/.local/bin` (set `LID_INSTALL_DIR` to choose another directory) and checks it against the release's checksums. After that, `lid update` keeps it current. You can also download the tarball for your platform from the [releases](https://github.com/neoighodaro/lid/releases) and put `lid` on your `PATH` yourself.
+
+If you downloaded the tarball in a browser on a Mac, macOS quarantines it and refuses to open `lid` because it cannot verify the developer. Clear the flag once:
+
+```sh
+xattr -d com.apple.quarantine ./lid
+```
+
+The install script, Homebrew and `lid update` never set the flag, so they need no such step.
+
+lid drives a backend, which you install once:
+
+- **sbx**: install [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`brew install docker/tap/sbx` on a Mac), then run `sbx login`. If it never asked you for a network policy, run `sbx policy init balanced`: sbx creates no sandbox until one is chosen.
+- **nono**: install [nono](https://nono.sh).
+
+`lid doctor` tells you what is still missing.
+
+Windows is not supported yet: lid builds for macOS and Linux only.
 
 To build from source with Go:
 

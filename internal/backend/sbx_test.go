@@ -1238,13 +1238,89 @@ func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
 	if err != nil {
 		t.Skip("no home directory")
 	}
-	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - ~/docs\n  - /data:/workspace/data:rw\n")
+	docs, err := os.MkdirTemp(home, "lid-docs-")
+	if err != nil {
+		t.Skip("cannot write to the home directory")
+	}
+	t.Cleanup(func() { os.RemoveAll(docs) })
+	data := t.TempDir()
+	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - ~/"+filepath.Base(docs)+"\n  - "+data+":/workspace/data:rw\n")
 
 	argv := sbxCreateArgv(cfg)
-	want := []string{cfg.ProjectDir, filepath.Join(home, "docs") + ":ro", "/data:/workspace/data"}
+	want := []string{cfg.ProjectDir, docs + ":ro", data + ":/workspace/data"}
 	if got := argv[len(argv)-3:]; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("argv tail = %v, want %v", got, want)
 	}
+}
+
+func TestSbxSkipsAndWarnsAboutAMissingExtraWorkspace(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "• Screenshots")
+	present := t.TempDir()
+	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - \""+missing+"\"\n  - "+present+"\n")
+
+	argv := sbxCreateArgv(cfg)
+	if strings.Contains(strings.Join(argv, " "), missing) {
+		t.Errorf("argv = %v, want the missing %s left out", argv, missing)
+	}
+	if argv[len(argv)-1] != present+":ro" {
+		t.Errorf("argv tail = %v, want %s:ro still mounted", argv[len(argv)-1], present)
+	}
+
+	warnings, err := Get(config.BackendSbx).Validate(cfg)
+	if err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if !strings.Contains(strings.Join(warnings, "\n"), missing) {
+		t.Errorf("warnings = %v, want one naming %s", warnings, missing)
+	}
+}
+
+func TestLidLocalYamlReplacesTheExtraWorkspaces(t *testing.T) {
+	mine := t.TempDir()
+	cfg := sbxCfgWithLocal(t, "name: api\nextra_workspaces:\n  - /nowhere/shared\n", "extra_workspaces:\n  - "+mine+"\n")
+
+	argv := sbxCreateArgv(cfg)
+	if got := argv[len(argv)-1]; got != mine+":ro" {
+		t.Errorf("argv tail = %v, want %s:ro from lid.local.yaml", got, mine)
+	}
+	if strings.Contains(strings.Join(argv, " "), "/nowhere/shared") {
+		t.Errorf("argv = %v, want lid.yaml's extra workspaces replaced", argv)
+	}
+}
+
+func TestLidLocalYamlChangesTheConfigHash(t *testing.T) {
+	dir := t.TempDir()
+	base := sbxCfgWithLocal(t, "name: api\n", "")
+	withLocal := sbxCfgWithLocal(t, "name: api\n", "extra_workspaces:\n  - "+dir+"\n")
+	a, err := base.FileHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := withLocal.FileHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Error("the hash ignores lid.local.yaml, so changing its mounts would not mark the sandbox stale")
+	}
+}
+
+func sbxCfgWithLocal(t *testing.T, body, local string) *config.Config {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if local != "" {
+		if err := os.WriteFile(filepath.Join(dir, config.LocalFile), []byte(local), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.Load(dir, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return cfg
 }
 
 func provisionRemoteControl(t *testing.T, f *sbxFake, yaml string, rebuild bool) []string {
@@ -1360,5 +1436,43 @@ func TestSbxEnablesNoLidPluginInATemplateImage(t *testing.T) {
 	}
 	if enabled, ok := f.written(t)["enabledPlugins"].(map[string]any); ok && enabled[template.LidPlugin] != nil {
 		t.Errorf("enabledPlugins = %v, want no lid plugin in an image lid did not build", enabled)
+	}
+}
+
+func TestSbxStopsBeforeBuildingWhenThePolicyIsUninitialized(t *testing.T) {
+	f := &sbxFake{}
+	h := f.host()
+	output := h.Output
+	h.Output = func(argv []string) ([]byte, error) {
+		if len(argv) > 2 && argv[1] == "policy" && argv[2] == "ls" {
+			return []byte("error: global network policy has not been initialized\ntry: sbx policy init <allow-all|balanced|deny-all>\n"), errors.New("exit status 1")
+		}
+		return output(argv)
+	}
+	_, err := Get(config.BackendSbx).Provision(h, sbxCfg(t, "name: api\n"), Options{})
+	if err == nil || !strings.Contains(err.Error(), "sbx policy init") {
+		t.Fatalf("Provision err = %v, want one telling the user to run sbx policy init", err)
+	}
+	if f.ran("docker") || f.ran("sbx", "create") {
+		t.Errorf("ran:\n%s\nwant nothing built or created", f.lines())
+	}
+}
+
+func TestSbxStopsBeforeBuildingWhenNotSignedIn(t *testing.T) {
+	f := &sbxFake{}
+	h := f.host()
+	output := h.Output
+	h.Output = func(argv []string) ([]byte, error) {
+		if len(argv) > 2 && argv[1] == "policy" && argv[2] == "ls" {
+			return []byte("error: not signed in to Docker\n  try: sbx login\n"), errors.New("exit status 1")
+		}
+		return output(argv)
+	}
+	_, err := Get(config.BackendSbx).Provision(h, sbxCfg(t, "name: api\n"), Options{})
+	if err == nil || !strings.Contains(err.Error(), "sbx login") {
+		t.Fatalf("Provision err = %v, want one telling the user to run sbx login", err)
+	}
+	if f.ran("docker") || f.ran("sbx", "create") {
+		t.Errorf("ran:\n%s\nwant nothing built or created", f.lines())
 	}
 }

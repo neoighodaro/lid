@@ -245,16 +245,21 @@ func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
 	return w, nil
 }
 
+// HostPath returns w's host directory with a leading ~ expanded to home.
+func (w ExtraWorkspace) HostPath(home string) string {
+	if w.Host == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(w.Host, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return w.Host
+}
+
 // Arg returns w as sbx create takes it, with a leading ~ on the host path
 // expanded to home: sbx gets the path as an argument, not through a shell.
 func (w ExtraWorkspace) Arg(home string) string {
-	host := w.Host
-	if host == "~" {
-		host = home
-	} else if strings.HasPrefix(host, "~/") {
-		host = filepath.Join(home, host[2:])
-	}
-	arg := host
+	arg := w.HostPath(home)
 	if w.Sandbox != "" {
 		arg += ":" + w.Sandbox
 	}
@@ -298,6 +303,7 @@ type Config struct {
 	ExtraWorkspaces []string          `yaml:"extra_workspaces"`
 
 	Path          string        `yaml:"-"`
+	LocalPath     string        `yaml:"-"`
 	ProjectDir    string        `yaml:"-"`
 	BackendSource BackendSource `yaml:"-"`
 	Selected      string        `yaml:"-"`
@@ -422,6 +428,9 @@ func ParseFor(path, backend string) (*Config, error) {
 		return nil, failure.At(err, ref)
 	}
 	cfg.BackendSource = source
+	if err := applyLocal(cfg); err != nil {
+		return nil, err
+	}
 	if err := validated(cfg); err != nil {
 		return nil, err
 	}
@@ -483,6 +492,44 @@ func validated(cfg *Config) error {
 			return fmt.Errorf("%s: %w", cfg.Path, err)
 		}
 		return failure.At(err, cfg.Ref())
+	}
+	return nil
+}
+
+// LocalFile sits beside a config and holds one person's overrides of it. It
+// is gitignored, so a shared lid.yaml can name mounts each teammate points at
+// their own directories.
+const LocalFile = "lid.local.yaml"
+
+type localOverrides struct {
+	ExtraWorkspaces *[]string `yaml:"extra_workspaces"`
+}
+
+func localPathFor(path string) string {
+	return filepath.Join(filepath.Dir(path), LocalFile)
+}
+
+// applyLocal lays the lid.local.yaml beside cfg over it. A key it sets
+// overrides the config's value; one it leaves out keeps the config's.
+func applyLocal(cfg *Config) error {
+	path := localPathFor(cfg.Path)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return failure.New("cannot read %s", LocalFile).At(path).WithFix("%v", err)
+	}
+	var local localOverrides
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&local); err != nil && !errors.Is(err, io.EOF) {
+		return failure.New("%s", cleanYAMLError(err)).At(path).
+			WithFix("%s can only set extra_workspaces", LocalFile)
+	}
+	cfg.LocalPath = path
+	if local.ExtraWorkspaces != nil {
+		cfg.ExtraWorkspaces = *local.ExtraWorkspaces
 	}
 	return nil
 }
@@ -919,16 +966,28 @@ func (c *Config) FileHash() (string, error) {
 	if err != nil {
 		return "", failure.New("cannot read the config to hash it").At(c.Ref()).WithFix("%v", err)
 	}
+	hash := c.mainHash(data)
+	if c.LocalPath == "" {
+		return hash, nil
+	}
+	local, err := os.ReadFile(c.LocalPath)
+	if err != nil {
+		return "", failure.New("cannot read %s to hash it", LocalFile).At(c.LocalPath).WithFix("%v", err)
+	}
+	return hashOf(append([]byte(hash+"\n"), local...)), nil
+}
+
+func (c *Config) mainHash(data []byte) string {
 	doc, hasSections, err := effectiveDocument(data, c.Backend)
 	if err != nil || !hasSections {
-		return hashOf(withoutStartApplied(data)), nil
+		return hashOf(withoutStartApplied(data))
 	}
 	var merged map[string]any
 	if err := doc.Decode(&merged); err != nil {
-		return hashOf(data), nil
+		return hashOf(data)
 	}
 	delete(merged, "backend")
-	return hashOf(strippedJSON(merged, data)), nil
+	return hashOf(strippedJSON(merged, data))
 }
 
 func withoutStartApplied(data []byte) []byte {

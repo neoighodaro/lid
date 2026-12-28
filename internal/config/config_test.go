@@ -1608,3 +1608,33 @@ func TestHerdrDoesNotMakeTheSandboxStale(t *testing.T) {
 		t.Error("the herdr block changed the file hash")
 	}
 }
+
+func TestLidLocalYamlRejectsKeysItCannotOverride(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte("name: api\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, LocalFile), []byte("network:\n  - example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "network") {
+		t.Errorf("Load err = %v, want one naming the unknown key", err)
+	}
+}
+
+func TestLidLocalYamlWithoutExtraWorkspacesKeepsTheConfigs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte("name: api\nextra_workspaces:\n  - /shared\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, LocalFile), []byte("# nothing yet\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.ExtraWorkspaces, ",") != "/shared" {
+		t.Errorf("ExtraWorkspaces = %v, want lid.yaml's kept", cfg.ExtraWorkspaces)
+	}
+}
