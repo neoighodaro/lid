@@ -31,7 +31,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/lid-"$TAG"-*.tar.gz dist/checksums.txt --generate-notes
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists, so its published checksums are used instead of this build's"
+            gh release download "$TAG" --pattern checksums.txt --dir dist --clobber
+          else
+            gh release create "$TAG" dist/lid-"$TAG"-*.tar.gz dist/checksums.txt --generate-notes
+          fi
 
       - name: Update the Homebrew formula
         env:
