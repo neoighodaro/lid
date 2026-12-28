@@ -118,7 +118,7 @@ func runUpdate(a *app.App, ctx context.Context) error {
 			WithFix("try again; if it keeps failing, install from the release page by hand")
 	}
 
-	binary, err := update.ExtractBinary(tarball)
+	binary, err := update.ExtractBinary(asset, tarball)
 	if err != nil {
 		return failure.New("cannot unpack %s: %v", asset, err).
 			WithFix("install it by hand from the release page")

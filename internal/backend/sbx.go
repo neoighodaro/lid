@@ -3,6 +3,7 @@ package backend
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/template"
 )
 
@@ -49,6 +51,9 @@ func (sbx) EnsureAvailable(h Host) error {
 }
 
 func (sbx) Validate(cfg *config.Config) ([]string, error) {
+	if _, err := sandboxDir(cfg); err != nil {
+		return nil, failure.At(err, cfg.Ref())
+	}
 	if _, err := cfg.ResolvedEnv(); err != nil {
 		return nil, err
 	}
@@ -305,7 +310,7 @@ func sbxWriteHandoffSkill(h Host, cfg *config.Config) (string, error) {
 // sbxHandoffSkillShared reports whether the skill directory is one sbx shares
 // from the host: a symlink into a mount the sandbox cannot write to.
 func sbxHandoffSkillShared(h Host, cfg *config.Config) bool {
-	dir := "$HOME/" + filepath.Dir(handoffSkillFile)
+	dir := "$HOME/" + path.Dir(handoffSkillFile)
 	probe := fmt.Sprintf(`if [ -L %q ] && [ ! -w %q ]; then echo shared; fi`, dir, dir+"/")
 	out, err := h.output(sbxSelfArgv(cfg, probe))
 	return err == nil && strings.TrimSpace(out) == "shared"
@@ -334,7 +339,11 @@ func (sbx) startArgv(cfg *config.Config) []string {
 // a cd lid writes, so a directory that is not there fails where the user can see
 // it instead of leaving the session somewhere else.
 func (sbx) ShellArgv(h Host, cfg *config.Config, _ string, command []string) ([]string, error) {
-	dir := shellDir(cfg, sbxProjectDir(cfg))
+	project, err := sbxProjectDir(cfg)
+	if err != nil {
+		return nil, err
+	}
+	dir := shellDir(cfg, project)
 
 	if len(command) > 0 {
 		return []string{"sbx", "exec", "-i", "-w", dir, cfg.Name, "--", "bash", "-lc", shellCommandLine(command)}, nil
@@ -361,20 +370,41 @@ func (sbx) PaneArgv(h Host, cfg *config.Config, _ string, command string) ([]str
 	if err != nil {
 		return nil, failure.New("cannot find sbx on PATH: %v", err)
 	}
+	project, err := sbxProjectDir(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := sbxWriteShellRC(h, cfg); err != nil {
 		return nil, err
 	}
-	return []string{exe, "exec", "-it", "-w", shellDir(cfg, sbxProjectDir(cfg)), cfg.Name, "--",
+	return []string{exe, "exec", "-it", "-w", shellDir(cfg, project), cfg.Name, "--",
 		"env", PaneCmdVar + "=" + command, "bash", "--rcfile", sbxHome + "/" + sbxShellRCFile, "-i"}, nil
 }
 
 // sbxProjectDir is where the project sits inside the sandbox: the workspace when
-// one is configured, otherwise the host path the sandbox was created against.
-func sbxProjectDir(cfg *config.Config) string {
+// one is configured, otherwise where sbx mounts the host path the sandbox was
+// created against.
+func sbxProjectDir(cfg *config.Config) (string, error) {
 	if cfg.Workspace != "" {
-		return cfg.Workspace
+		return cfg.Workspace, nil
 	}
-	return cfg.ProjectDir
+	return sandboxDir(cfg)
+}
+
+// sandboxDir is where sbx mounts the project: the host path itself on macOS
+// and Linux, and C:\a\b as /c/a/b on Windows.
+func sandboxDir(cfg *config.Config) (string, error) {
+	return config.SandboxPathFor(hostos.Name(), cfg.ProjectDir)
+}
+
+// mountedDir is sandboxDir for the callers that build a command and cannot
+// fail: Validate has already refused a project sbx cannot mount.
+func mountedDir(cfg *config.Config) string {
+	dir, err := sandboxDir(cfg)
+	if err != nil {
+		return cfg.ProjectDir
+	}
+	return dir
 }
 
 func sbxCommandLine(argv []string) string {
@@ -406,7 +436,7 @@ func sbxSteps(cfg *config.Config) [][]string {
 	}
 
 	if cfg.Workspace != "" {
-		link := fmt.Sprintf("mkdir -p %q && ln -sfn %q %q", filepath.Dir(cfg.Workspace), cfg.ProjectDir, cfg.Workspace)
+		link := fmt.Sprintf("mkdir -p %q && ln -sfn %q %q", path.Dir(cfg.Workspace), mountedDir(cfg), cfg.Workspace)
 		steps = append(steps, []string{"sbx", "exec", "-u", "root", "-w", sbxSelfDir, cfg.Name, "--", "bash", "-c", link})
 	}
 
@@ -497,7 +527,7 @@ func sbxCreateArgv(cfg *config.Config) []string {
 	for name, value := range sandboxEnv(cfg, config.BackendSbx) {
 		env[name] = value
 	}
-	env[sbxProjectDirVar] = cfg.ProjectDir
+	env[sbxProjectDirVar] = mountedDir(cfg)
 	names := make([]string, 0, len(env))
 	for name := range env {
 		names = append(names, name)
@@ -536,7 +566,7 @@ func sbxExtraWorkspaces(cfg *config.Config) (mounts, missing []string) {
 		if err != nil {
 			continue
 		}
-		if info, err := os.Stat(w.HostPath(home)); err != nil || !info.IsDir() {
+		if info, err := os.Stat(w.HostPath(home)); !w.OnHost(hostos.Name()) || err != nil || !info.IsDir() {
 			missing = append(missing, w.HostPath(home))
 			continue
 		}
@@ -594,7 +624,7 @@ func sbxReadSettingsArgv(cfg *config.Config) []string {
 // The body is staged in a temp file so the comparison needs nothing beyond
 // coreutils, and a changed file still lands with a single rename.
 func sbxWriteHomeFileArgv(cfg *config.Config, rel, body string) []string {
-	path := "$HOME/" + rel
+	file := "$HOME/" + rel
 	script := fmt.Sprintf(`set -e
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
@@ -607,7 +637,7 @@ fi
 mkdir -p %q
 cat "$tmp" > %q
 mv %q %q
-`, strings.TrimRight(body, "\n"), path, path, filepath.Dir(path), path+".lid", path+".lid", path)
+`, strings.TrimRight(body, "\n"), file, file, path.Dir(file), file+".lid", file+".lid", file)
 	return sbxSelfArgv(cfg, script)
 }
 

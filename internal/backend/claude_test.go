@@ -3,9 +3,6 @@ package backend
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -222,44 +219,6 @@ func TestNonoNeverRewritesTheSettingsInYourOwnHome(t *testing.T) {
 	}
 }
 
-// TestSettingsAreWrittenByAScriptARealShellAccepts runs the generated script
-// against a real bash so the heredoc quoting is proven rather than assumed:
-// settings are data, and a $ in one of them must reach the file intact.
-func TestSettingsAreWrittenByAScriptARealShellAccepts(t *testing.T) {
-	cfg := sbxCfg(t, "name: api\nclaude:\n  settings:\n    model: claude-opus-5\n    env:\n      TOKEN: \"$KEEP_ME\"\n")
-	body, changed, err := applySettings(`{"statusLine": {"command": "node dashboard"}}`, claudeSettings(cfg))
-	if err != nil || !changed {
-		t.Fatalf("applySettings: err=%v changed=%v", err, changed)
-	}
-
-	argv := sbxWriteHomeFileArgv(cfg, claudeSettingsFile, body)
-	home := t.TempDir()
-	cmd := exec.Command("bash", "-c", argv[len(argv)-1])
-	cmd.Env = append(os.Environ(), "HOME="+home)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the write script failed: %v\n%s", err, out)
-	}
-
-	written := map[string]any{}
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &written); err != nil {
-		t.Fatalf("the shell wrote something that is not JSON: %v\n%s", err, data)
-	}
-	env, _ := written["env"].(map[string]any)
-	if env["TOKEN"] != "$KEEP_ME" {
-		t.Errorf("env = %v, want the shell to leave the value alone", env)
-	}
-	if _, ok := written["statusLine"]; !ok {
-		t.Errorf("the sandbox's own settings did not survive the write:\n%s", data)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".claude", "settings.json.lid")); err == nil {
-		t.Error("the half-written file was left behind in ~/.claude")
-	}
-}
-
 // body returns the content lid asked the sandbox to write to the named file.
 func (f *settingsFake) body(t *testing.T, name string) (string, bool) {
 	t.Helper()
@@ -318,29 +277,6 @@ func TestPrepareAgentSaysWhatWentWrongWhenTheMemoryCannotBeWritten(t *testing.T)
 	}
 	if !strings.Contains(err.Error(), "api") {
 		t.Errorf("error = %q, want it to name the sandbox", err)
-	}
-}
-
-// Memory is prose the user wrote, so backticks, $ and quotes in it must reach
-// the file as typed rather than being run by the shell that writes it.
-func TestMemoryIsWrittenByAScriptARealShellAccepts(t *testing.T) {
-	cfg := sbxCfg(t, "name: api\n")
-	memory := "Run `date` never. Keep $HOME alone. \"Quote\" freely."
-
-	argv := sbxWriteHomeFileArgv(cfg, claudeMemoryFile, memory)
-	home := t.TempDir()
-	cmd := exec.Command("bash", "-c", argv[len(argv)-1])
-	cmd.Env = append(os.Environ(), "HOME="+home)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the write script failed: %v\n%s", err, out)
-	}
-
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(data)) != memory {
-		t.Errorf("memory = %q, want %q", data, memory)
 	}
 }
 

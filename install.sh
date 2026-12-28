@@ -9,7 +9,11 @@ dir="${LID_INSTALL_DIR:-$HOME/.local/bin}"
 case "$(uname -s)" in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
-  *) echo "lid: no release for $(uname -s); Windows is not supported yet" >&2; exit 1 ;;
+  *)
+    echo "lid: no release for $(uname -s)" >&2
+    echo "on Windows, run this in PowerShell instead: irm https://raw.githubusercontent.com/neoighodaro/lid/main/install.ps1 | iex" >&2
+    exit 1
+    ;;
 esac
 case "$(uname -m)" in
   arm64 | aarch64) arch=arm64 ;;

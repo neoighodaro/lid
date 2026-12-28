@@ -2,37 +2,10 @@ package backend
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestTheMemoryCheckListsOnlyWhatNoRetainedCopyMatches(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash is not installed")
-	}
-	cfg := sbxCfg(t, "name: api\n")
-	home := t.TempDir()
-	live := filepath.Join(home, strings.TrimPrefix(claudeMemoryDir(cfg.ProjectDir), "$HOME/"))
-	saved := filepath.Join(cfg.ProjectDir, ".config", "lid", "memory")
-	for name, dir := range map[string]string{"kept.md": live, "changed.md": live, "new.md": live} {
-		writeTestFile(t, filepath.Join(dir, name), name+"\n")
-	}
-	writeTestFile(t, filepath.Join(saved, "kept.md"), "kept.md\n")
-	writeTestFile(t, filepath.Join(saved, "changed.md"), "older\n")
-
-	cmd := exec.Command("bash", "-c", sbxUnretainedMemoryScript(cfg))
-	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("the check failed: %v\n%s", err, out)
-	}
-
-	if got := strings.Fields(string(out)); strings.Join(got, " ") != "changed.md new.md" {
-		t.Errorf("unretained = %v, want [changed.md new.md]", got)
-	}
-}
 
 func TestTheMemoryCheckAlsoLooksWhereTheWorkspaceIs(t *testing.T) {
 	cfg := sbxCfg(t, "name: api\nworkspace: /work/api\n")

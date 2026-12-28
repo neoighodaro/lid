@@ -10,6 +10,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/app"
 	"github.com/neoighodaro/lid/internal/config"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/neoighodaro/lid/internal/update"
 	"github.com/spf13/cobra"
@@ -102,6 +103,11 @@ func isTTY(w io.Writer) bool {
 }
 
 func noteUpdate(a *app.App, command string) {
+	if hostos.IsWindows() {
+		if self, err := update.Target(); err == nil {
+			update.CleanupOld(self)
+		}
+	}
 	if update.Suppressed(os.Getenv, isTTY(a.Out), command) || !update.IsRelease(a.Version) {
 		return
 	}

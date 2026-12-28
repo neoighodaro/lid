@@ -3,6 +3,7 @@ package envfile
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -161,5 +162,39 @@ func TestParseErrorsWhenFileMissing(t *testing.T) {
 	_, err := Parse(filepath.Join(t.TempDir(), "absent"))
 	if err == nil {
 		t.Fatal("Parse: want error, got nil")
+	}
+}
+
+func TestEnvFileCRLF(t *testing.T) {
+	env := parse(t, "A=1\r\nB=\"two\"\r\n# note\r\nC=three # trailing\r\n")
+
+	for key, want := range map[string]string{"A": "1", "B": "two", "C": "three"} {
+		if env[key] != want {
+			t.Errorf("%s = %q, want %q", key, env[key], want)
+		}
+	}
+	if len(env) != 3 {
+		t.Errorf("parsed %d keys, want 3: %v", len(env), env)
+	}
+}
+
+func TestParseIgnoresAUTF8ByteOrderMark(t *testing.T) {
+	env := parse(t, "\ufeffA=1\r\nB=2\r\n")
+
+	if env["A"] != "1" || env["B"] != "2" || len(env) != 2 {
+		t.Errorf("env = %q, want A=1 and B=2", env)
+	}
+}
+
+func TestParseRefusesAFileThatIsNotUTF8Text(t *testing.T) {
+	for name, body := range map[string]string{
+		"UTF-16 LE": "\xff\xfeA\x00=\x001\x00\r\x00\n\x00",
+		"UTF-16 BE": "\xfe\xff\x00A\x00=\x001",
+		"NUL bytes": "A=1\x00\n",
+	} {
+		_, err := Parse(writeEnv(t, body))
+		if err == nil || !strings.Contains(err.Error(), "save it as UTF-8") {
+			t.Errorf("%s: err = %v, want it to say to save the file as UTF-8", name, err)
+		}
 	}
 }

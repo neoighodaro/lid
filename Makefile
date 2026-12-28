@@ -6,9 +6,9 @@ LDFLAGS := -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DA
 DIST    := dist
 INSTALL_DIR ?= $(HOME)/Developer/bin
 
-.PHONY: build install release mac mac-arm64 mac-amd64 assets test docs vet fmt check clean
+.PHONY: build install release mac mac-arm64 mac-amd64 windows assets test docs vet fmt check clean
 
-PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64
+PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64
 
 # Builds the ./lid artifact. Not inside an sbx sandbox: that would write a
 # Linux binary the Mac cannot exec. nono runs on the Mac, so it may build.
@@ -45,27 +45,39 @@ mac-arm64: $(DIST)
 mac-amd64: $(DIST)
 	GOOS=darwin GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/lid-darwin-amd64 .
 
+# Cross-compiles the Windows binary into dist/, for testing on a Windows PC
+# before a release carries one.
+windows: $(DIST)
+	GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(DIST)/lid-windows-amd64.exe .
+
 $(DIST):
 	mkdir -p $(DIST)
 
 # Packs the release assets 'lid update' downloads: one lid-$(VERSION)-<os>-<arch>.tar.gz
-# per platform, plus the checksums.txt it verifies them against.
+# per platform, a .zip holding lid.exe for Windows, plus the checksums.txt it
+# verifies them against.
 assets: $(DIST)
-	@rm -f $(DIST)/lid-$(VERSION)-*.tar.gz $(DIST)/checksums.txt
+	@rm -f $(DIST)/lid-$(VERSION)-*.tar.gz $(DIST)/lid-$(VERSION)-*.zip $(DIST)/checksums.txt
 	@for platform in $(PLATFORMS); do \
 		os=$${platform%/*}; arch=$${platform#*/}; \
 		echo "packing $$os/$$arch"; \
-		GOOS=$$os GOARCH=$$arch go build -ldflags "-s -w $(LDFLAGS)" -o $(DIST)/lid . || exit 1; \
-		tar -czf $(DIST)/lid-$(VERSION)-$$os-$$arch.tar.gz -C $(DIST) lid || exit 1; \
-		rm -f $(DIST)/lid; \
+		if [ "$$os" = windows ]; then \
+			GOOS=$$os GOARCH=$$arch go build -ldflags "-s -w $(LDFLAGS)" -o $(DIST)/lid.exe . || exit 1; \
+			(cd $(DIST) && zip -q -j lid-$(VERSION)-$$os-$$arch.zip lid.exe) || exit 1; \
+			rm -f $(DIST)/lid.exe; \
+		else \
+			GOOS=$$os GOARCH=$$arch go build -ldflags "-s -w $(LDFLAGS)" -o $(DIST)/lid . || exit 1; \
+			tar -czf $(DIST)/lid-$(VERSION)-$$os-$$arch.tar.gz -C $(DIST) lid || exit 1; \
+			rm -f $(DIST)/lid; \
+		fi; \
 	done
 	@cd $(DIST) && if command -v sha256sum >/dev/null 2>&1; then \
-		sha256sum lid-$(VERSION)-*.tar.gz > checksums.txt; \
+		sha256sum lid-$(VERSION)-*.tar.gz lid-$(VERSION)-*.zip > checksums.txt; \
 	else \
-		shasum -a 256 lid-$(VERSION)-*.tar.gz > checksums.txt; \
+		shasum -a 256 lid-$(VERSION)-*.tar.gz lid-$(VERSION)-*.zip > checksums.txt; \
 	fi
 	@echo "release assets in $(DIST):"
-	@ls -1 $(DIST)/lid-$(VERSION)-*.tar.gz $(DIST)/checksums.txt
+	@ls -1 $(DIST)/lid-$(VERSION)-*.tar.gz $(DIST)/lid-$(VERSION)-*.zip $(DIST)/checksums.txt
 
 test:
 	go test ./...

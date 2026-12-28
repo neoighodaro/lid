@@ -21,7 +21,7 @@ Or with [Homebrew](https://brew.sh), which also handles upgrades (`brew upgrade 
 brew install neoighodaro/lid/lid
 ```
 
-The script puts the latest release for your Mac or Linux machine in `~/.local/bin` (set `LID_INSTALL_DIR` to choose another directory) and checks it against the release's checksums. After that, `lid update` keeps it current. You can also download the tarball for your platform from the [releases](https://github.com/neoighodaro/lid/releases) and put `lid` on your `PATH` yourself.
+The script puts the latest release for your Mac or Linux machine in `~/.local/bin` (set `LID_INSTALL_DIR` to choose another directory) and checks it against the release's checksums. After that, `lid update` keeps it current. You can also download the archive for your platform from the [releases](https://github.com/neoighodaro/lid/releases) and put `lid` on your `PATH` yourself.
 
 If you downloaded the tarball in a browser on a Mac, macOS quarantines it and refuses to open `lid` because it cannot verify the developer. Clear the flag once:
 
@@ -38,7 +38,23 @@ lid drives a backend, which you install once:
 
 `lid doctor` tells you what is still missing.
 
-Windows is not supported yet: lid builds for macOS and Linux only.
+### Windows
+
+In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/neoighodaro/lid/main/install.ps1 | iex
+```
+
+The script puts `lid.exe` in `%LOCALAPPDATA%\Programs\lid` (set `LID_INSTALL_DIR` to choose another directory), checks it against the release's checksums and adds that directory to your user `Path`. Open a new terminal afterwards. `lid update` keeps it current.
+
+lid on Windows runs the sbx backend from a normal Windows terminal, with no WSL needed. It needs:
+
+- Windows 11 on an Intel or AMD PC. Docker Sandboxes cannot start a sandbox on Windows on ARM.
+- [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/): `winget install -h Docker.sbx`, open a new terminal, then `sbx login` and `sbx policy init balanced`.
+- Docker, which builds the sandbox image.
+
+Not available on Windows: the nono backend, panes (`herdr.panes` and the zellij integration) and the `lid handoff` broker. A project with `handoff.enabled: true` still starts, and its agent can reach a broker running on another machine through `handoff.url`.
 
 To build from source with Go:
 

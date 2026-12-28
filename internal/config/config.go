@@ -17,6 +17,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/envfile"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"gopkg.in/yaml.v3"
 )
 
@@ -220,8 +221,19 @@ type ExtraWorkspace struct {
 }
 
 func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
-	parts := strings.Split(entry, ":")
-	w := ExtraWorkspace{Host: parts[0], ReadOnly: true}
+	return ParseExtraWorkspaceFor(hostos.Name(), entry)
+}
+
+// ParseExtraWorkspaceFor reads entry for a host running goos. A Windows host
+// path starts with a drive letter, whose colon is part of the path rather than
+// the separator before the sandbox path.
+func ParseExtraWorkspaceFor(goos, entry string) (ExtraWorkspace, error) {
+	drive, tail := "", entry
+	if IsHostAbs("windows", entry) {
+		drive, tail = entry[:2], entry[2:]
+	}
+	parts := strings.Split(tail, ":")
+	w := ExtraWorkspace{Host: drive + parts[0], ReadOnly: true}
 	rest := parts[1:]
 	if n := len(rest); n > 0 && (rest[n-1] == "ro" || rest[n-1] == "rw") {
 		w.ReadOnly = rest[n-1] == "ro"
@@ -230,7 +242,7 @@ func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
 	if len(rest) == 1 {
 		w.Sandbox = rest[0]
 	}
-	if len(rest) > 1 || (len(rest) == 1 && !filepath.IsAbs(w.Sandbox)) {
+	if len(rest) > 1 || (len(rest) == 1 && !IsSandboxAbs(w.Sandbox)) {
 		return ExtraWorkspace{}, failure.New("extra workspace %q is not a workspace mount", entry).
 			WithFix("write it as HOST or HOST:SANDBOX_PATH, with absolute paths, and add :rw to make it writable")
 	}
@@ -238,11 +250,26 @@ func ParseExtraWorkspace(entry string) (ExtraWorkspace, error) {
 		return ExtraWorkspace{}, failure.New("extra workspace %q has no host path", entry).
 			WithFix("name the host directory to mount")
 	}
-	if w.Host != "~" && !strings.HasPrefix(w.Host, "~/") && !filepath.IsAbs(w.Host) {
+	if !w.OnHost(goos) && !IsHostAbs("windows", w.Host) && !IsHostAbs("linux", w.Host) {
+		from := "/"
+		if goos == "windows" {
+			from = "a drive letter"
+		}
 		return ExtraWorkspace{}, failure.New("extra workspace %q is not an absolute path", entry).
-			WithFix("write the host path in full, from / or ~")
+			WithFix("write the host path in full, from %s or ~", from)
 	}
 	return w, nil
+}
+
+func isHomePath(goos, p string) bool {
+	return p == "~" || strings.HasPrefix(p, "~/") || (goos == "windows" && strings.HasPrefix(p, `~\`))
+}
+
+// OnHost reports whether w names a directory a machine running goos can have.
+// A shared config may carry another system's absolute path, which is skipped
+// like any directory that is missing here.
+func (w ExtraWorkspace) OnHost(goos string) bool {
+	return isHomePath(goos, w.Host) || IsHostAbs(goos, w.Host)
 }
 
 // HostPath returns w's host directory with a leading ~ expanded to home.
@@ -251,6 +278,9 @@ func (w ExtraWorkspace) HostPath(home string) string {
 		return home
 	}
 	if rest, ok := strings.CutPrefix(w.Host, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	if rest, ok := strings.CutPrefix(w.Host, `~\`); ok {
 		return filepath.Join(home, rest)
 	}
 	return w.Host
@@ -612,7 +642,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if c.Workspace != "" && !filepath.IsAbs(c.Workspace) {
+	if c.Workspace != "" && !IsSandboxAbs(c.Workspace) {
 		return failure.New("workspace %q is not an absolute path", c.Workspace).
 			WithFix("workspace is a path inside the sandbox, so start it with /")
 	}
@@ -760,7 +790,7 @@ func (c *Config) validatePaths() error {
 				return failure.New("a path in paths.%s is empty", key).
 					WithFix("remove it, or name the directory it should grant")
 			}
-			if !filepath.IsAbs(path) && !strings.HasPrefix(path, "$") {
+			if !IsSandboxAbs(path) && !strings.HasPrefix(path, "$") {
 				return failure.New("path %q in paths.%s is not absolute", path, key).
 					WithFix("write it in full, from / or ~, so it means the same wherever the session starts")
 			}

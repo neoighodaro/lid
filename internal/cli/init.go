@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/neoighodaro/lid/internal/app"
+	"github.com/neoighodaro/lid/internal/backend"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/template"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/spf13/cobra"
@@ -45,6 +47,9 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 		if err := config.ValidateBackend(requested); err != nil {
 			return err
 		}
+		if requested == config.BackendNono && hostos.IsWindows() {
+			return backend.NonoOnWindows()
+		}
 	}
 
 	if existing, err := config.Discover(a.Cwd); err == nil {
@@ -57,11 +62,11 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 		return nil
 	}
 
-	backend := requested
-	if backend == "" {
-		backend = config.DefaultBackend
+	chosen := requested
+	if chosen == "" {
+		chosen = config.DefaultBackend
 	}
-	if err := config.ValidateBackend(backend); err != nil {
+	if err := config.ValidateBackend(chosen); err != nil {
 		return err
 	}
 
@@ -70,12 +75,12 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 		return err
 	}
 
-	pins, err := initRuntimes(backend, runtimes)
+	pins, err := initRuntimes(chosen, runtimes)
 	if err != nil {
 		return err
 	}
 
-	body, err := config.Starter(config.StarterOptions{Name: name, Backend: backend, Runtimes: pins})
+	body, err := config.Starter(config.StarterOptions{Name: name, Backend: chosen, Runtimes: pins})
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
 	"github.com/neoighodaro/lid/internal/handoff"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -34,6 +35,8 @@ func newHandoffCommand(a *app.App) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {
+			case hostos.IsWindows():
+				return failure.New("lid handoff is not supported on Windows")
 			case kill && daemon:
 				return failure.New("--detach and --kill ask for opposite things").
 					WithFix("run 'lid handoff -K' to stop a broker, or 'lid handoff -D' to start one")
@@ -158,7 +161,7 @@ func detachBroker(a *app.App, port int) error {
 	child := exec.Command(self, "handoff", "--port", strconv.Itoa(port))
 	child.Env = append(os.Environ(), detachEnv+"=1")
 	child.Stdout, child.Stderr = log, log
-	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	child.SysProcAttr = detachedAttr()
 	if err := child.Start(); err != nil {
 		return failure.New("cannot start the broker in the background").WithFix("%v", err)
 	}
@@ -204,7 +207,7 @@ func killBroker(a *app.App) error {
 		return failure.New("pid %d is running but nothing answers as a broker on port %d", b.pid, b.port).
 			WithFix("the pid file may name a recycled pid; check that process, then delete %s", handoff.DefaultPidPath())
 	}
-	if err := syscall.Kill(b.pid, syscall.SIGTERM); err != nil {
+	if err := terminate(b.pid); err != nil {
 		return failure.New("cannot stop the broker (pid %d)", b.pid).WithFix("%v", err)
 	}
 	os.Remove(handoff.DefaultPidPath())
@@ -270,19 +273,4 @@ func brokerAnswers(port int) bool {
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
-}
-
-func processGone(pid int) (bool, error) {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return true, err
-	}
-	err = p.Signal(syscall.Signal(0))
-	if err == nil {
-		return false, nil
-	}
-	if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
-		return true, nil
-	}
-	return false, err
 }

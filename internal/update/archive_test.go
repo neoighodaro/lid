@@ -2,6 +2,7 @@ package update
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -67,7 +68,7 @@ func TestAChecksumsFileWrittenByShasumIsReadTheSameWay(t *testing.T) {
 }
 
 func TestTheLidBinaryIsFoundWhereverItSitsInTheArchive(t *testing.T) {
-	binary, err := ExtractBinary(tarballOf(t, map[string]string{"lid": "the new lid"}))
+	binary, err := ExtractBinary("lid-v1.3.0-darwin-arm64.tar.gz", tarballOf(t, map[string]string{"lid": "the new lid"}))
 	if err != nil {
 		t.Fatalf("ExtractBinary: %v", err)
 	}
@@ -75,7 +76,7 @@ func TestTheLidBinaryIsFoundWhereverItSitsInTheArchive(t *testing.T) {
 		t.Errorf("binary = %q, want the archived lid", binary)
 	}
 
-	binary, err = ExtractBinary(tarballOf(t, map[string]string{"lid-v1.3.0-darwin-arm64/lid": "nested lid"}))
+	binary, err = ExtractBinary("lid-v1.3.0-darwin-arm64.tar.gz", tarballOf(t, map[string]string{"lid-v1.3.0-darwin-arm64/lid": "nested lid"}))
 	if err != nil {
 		t.Fatalf("ExtractBinary from a nested archive: %v", err)
 	}
@@ -85,10 +86,10 @@ func TestTheLidBinaryIsFoundWhereverItSitsInTheArchive(t *testing.T) {
 }
 
 func TestAnArchiveWithoutALidBinaryIsRefused(t *testing.T) {
-	if _, err := ExtractBinary(tarballOf(t, map[string]string{"README.md": "no binary here"})); err == nil {
+	if _, err := ExtractBinary("lid-v1.3.0-darwin-arm64.tar.gz", tarballOf(t, map[string]string{"README.md": "no binary here"})); err == nil {
 		t.Fatal("an archive holding no lid was unpacked anyway, so nothing would be installed")
 	}
-	if _, err := ExtractBinary([]byte("not a gzip stream")); err == nil {
+	if _, err := ExtractBinary("lid-v1.3.0-darwin-arm64.tar.gz", []byte("not a gzip stream")); err == nil {
 		t.Fatal("a body that is not an archive was unpacked anyway")
 	}
 }
@@ -117,12 +118,52 @@ func TestTheAssetsTheMakefilePacksAreTheOnesUpdateInstalls(t *testing.T) {
 		if err := VerifyChecksum(sums, name, tarball); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if _, err := ExtractBinary(tarball); err != nil {
+		if _, err := ExtractBinary(name, tarball); err != nil {
 			t.Errorf("'lid update' cannot unpack the %s that 'make assets' wrote: %v", name, err)
 		}
 		checked++
 	}
 	if checked == 0 {
 		t.Error("dist/checksums.txt names no assets")
+	}
+}
+
+func zipOf(t *testing.T, entries map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range entries {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestExtractBinaryFromZip(t *testing.T) {
+	const asset = "lid-v1.3.0-windows-amd64.zip"
+
+	binary, err := ExtractBinary(asset, zipOf(t, map[string]string{"lid.exe": "the new lid"}))
+	if err != nil || string(binary) != "the new lid" {
+		t.Errorf("ExtractBinary = %q, %v", binary, err)
+	}
+
+	binary, err = ExtractBinary(asset, zipOf(t, map[string]string{"README.md": "x", "dir/lid.exe": "nested lid"}))
+	if err != nil || string(binary) != "nested lid" {
+		t.Errorf("ExtractBinary from a nested archive = %q, %v", binary, err)
+	}
+
+	if _, err := ExtractBinary(asset, zipOf(t, map[string]string{"lid": "the Unix name"})); err == nil {
+		t.Error("ExtractBinary found a lid.exe in a zip that has none")
+	}
+	if _, err := ExtractBinary(asset, []byte("not a zip")); err == nil {
+		t.Error("ExtractBinary accepted bytes that are not a zip")
 	}
 }
