@@ -52,7 +52,7 @@ lid on Windows runs the sbx backend from a normal Windows terminal, with no WSL 
 
 - Windows 11 on an Intel or AMD PC. Docker Sandboxes cannot start a sandbox on Windows on ARM.
 - [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/): `winget install -h Docker.sbx`, open a new terminal, then `sbx login` and `sbx policy init balanced`.
-- Docker, which builds the sandbox image.
+- [Docker Desktop](https://docs.docker.com/desktop/), which builds the sandbox image. `lid doctor` says so when it is missing.
 
 Not available on Windows: the nono backend, panes (`herdr.panes` and the zellij integration) and the `lid handoff` broker. A project with `handoff.enabled: true` still starts, and its agent can reach a broker running on another machine through `handoff.url`.
 

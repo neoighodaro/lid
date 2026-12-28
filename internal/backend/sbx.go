@@ -32,8 +32,7 @@ func (sbx) Name() string { return config.BackendSbx }
 func (sbx) EnsureAvailable(h Host) error {
 	for _, name := range []string{"sbx", "docker"} {
 		if _, err := h.lookPath(name); err != nil {
-			return failure.New("%s is not installed", name).
-				WithFix("install Docker Sandboxes from https://docs.docker.com/ai/sandboxes/, or set 'backend: %s' to cage a host process instead", config.BackendNono)
+			return failure.New("%s is not installed", name).WithFix("%s", sbxInstallFix(name))
 		}
 	}
 	out, err := h.output([]string{"sbx", "version"})
@@ -48,6 +47,20 @@ func (sbx) EnsureAvailable(h Host) error {
 		why:     "lid needs for 'mcp:' (--static-mcp none)",
 		which:   "Docker Sandboxes",
 	}, out)
+}
+
+func sbxInstallFix(missing string) string {
+	fix := "install Docker Sandboxes from https://docs.docker.com/ai/sandboxes/"
+	if missing == "docker" {
+		fix = "install Docker, which builds the sandbox image"
+		if hostos.IsWindows() {
+			fix = "install Docker Desktop from https://docs.docker.com/desktop/, which builds the sandbox image"
+		}
+	}
+	if hostos.IsWindows() {
+		return fix
+	}
+	return fix + fmt.Sprintf(", or set 'backend: %s' to cage a host process instead", config.BackendNono)
 }
 
 func (sbx) Validate(cfg *config.Config) ([]string, error) {
