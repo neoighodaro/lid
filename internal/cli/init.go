@@ -90,7 +90,7 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 		return failure.New("cannot write the starter config").At(path).WithFix("%v", err)
 	}
 
-	if err := ensureGitignored(a.Cwd, kitIgnoreEntry, template.MemoryIgnore); err != nil {
+	if err := ensureGitignored(a.Cwd, kitIgnoreEntry, template.MemoryIgnore, "/"+config.LocalFile, ".config/lid/"+config.LocalFile); err != nil {
 		return err
 	}
 
@@ -138,9 +138,13 @@ func ensureGitignored(projectDir string, entries ...string) error {
 	}
 
 	content := string(existing)
+	present := map[string]bool{}
+	for _, line := range strings.Split(content, "\n") {
+		present[strings.TrimSpace(line)] = true
+	}
 	var missing []string
 	for _, entry := range entries {
-		if !strings.Contains(content, entry) {
+		if !present[entry] {
 			missing = append(missing, entry)
 		}
 	}

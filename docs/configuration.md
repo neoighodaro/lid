@@ -132,6 +132,16 @@ extra_workspaces:
   - ~/datasets:/workspace/data:rw
 ```
 
+A directory that does not exist on this machine is skipped with a warning rather than failing the start, so a shared `lid.yaml` can name a directory only some people have.
+
+To override the mounts on your own machine, put `extra_workspaces` in a `lid.local.yaml` beside `lid.yaml`. When it sets `extra_workspaces`, that list is used instead of the one in `lid.yaml`; without the key, or without the file, `lid.yaml`'s list applies as it is. `extra_workspaces` is the only key it takes. `lid init` gitignores it at the project root and in `.config/lid/`, and changing it takes `lid start --rebuild`.
+
+```yaml
+# lid.local.yaml
+extra_workspaces:
+  - "~/Documents/• Screenshots"
+```
+
 ### `resources.cpus`
 
 sbx only. CPUs for the sandbox. Without it, sbx gives the sandbox every host CPU.

@@ -394,6 +394,11 @@ func TestInitIgnoresKitDirectoryInGitRepos(t *testing.T) {
 	if !strings.Contains(body, ".config/lid/.kit/") {
 		t.Errorf(".gitignore missing the kit entry:\n%s", body)
 	}
+	for _, entry := range []string{"/lid.local.yaml", ".config/lid/lid.local.yaml"} {
+		if !strings.Contains("\n"+body, "\n"+entry+"\n") {
+			t.Errorf(".gitignore missing %s:\n%s", entry, body)
+		}
+	}
 	if strings.HasPrefix(body, "\n") {
 		t.Errorf(".gitignore starts with a blank line:\n%q", body)
 	}

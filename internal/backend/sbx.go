@@ -55,6 +55,10 @@ func (sbx) Validate(cfg *config.Config) ([]string, error) {
 
 	_, hasPHP := cfg.Runtimes["php"]
 	warnings := handoffAgentWarning(cfg)
+	_, missing := sbxExtraWorkspaces(cfg)
+	for _, host := range missing {
+		warnings = append(warnings, fmt.Sprintf("skipping extra workspace %s: it does not exist on this machine; create it, or point extra_workspaces at your own directory in %s", host, config.LocalFile))
+	}
 	for _, entry := range template.MissingMarketplaces(cfg) {
 		warnings = append(warnings, fmt.Sprintf("skipping marketplace %s: it has no .claude-plugin/marketplace.json, so plugins from it are not installed", entry))
 	}
@@ -111,6 +115,10 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 		}
 	}
 
+	if err := sbxPolicyInitialized(h); err != nil {
+		return Provisioned{}, err
+	}
+
 	if cfg.Template == "" {
 		if _, err := template.WriteDockerfile(cfg); err != nil {
 			return Provisioned{}, err
@@ -135,6 +143,29 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 	}
 
 	return Provisioned{Path: image, Ref: cfg.Name, Changed: true, Warnings: append(warnings, sbxRemoteControlWarnings(h, cfg)...)}, nil
+}
+
+const (
+	sbxNotSignedIn         = "not signed in"
+	sbxPolicyUninitialized = "has not been initialized"
+)
+
+// sbxPolicyInitialized stops a first run before the image build rather than
+// after it: sbx creates no sandbox until the user has signed in and a global
+// network policy is chosen, which 'sbx login' normally asks for.
+func sbxPolicyInitialized(h Host) error {
+	out, err := h.output([]string{"sbx", "policy", "ls"})
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(out, sbxNotSignedIn):
+		return failure.New("sbx is not signed in to Docker").
+			WithFix("run 'sbx login', then run lid again")
+	case strings.Contains(out, sbxPolicyUninitialized):
+		return failure.New("sbx has no global network policy yet").
+			WithFix("run 'sbx policy init balanced' once (or allow-all / deny-all), then run lid again; lid opens what lid.yaml's network names on top of it")
+	}
+	return nil
 }
 
 // sbxRemoteControlWarnings says when the sbx proxy will refuse Remote Control.
@@ -490,13 +521,28 @@ func sbxCreateArgv(cfg *config.Config) []string {
 	argv = append(argv, "--static-mcp", sbxStaticMCP(cfg))
 
 	argv = append(argv, cfg.SbxAgent(), cfg.ProjectDir)
+	mounts, _ := sbxExtraWorkspaces(cfg)
+	return append(argv, mounts...)
+}
+
+// sbxExtraWorkspaces returns the extra workspaces as sbx create takes them,
+// leaving out, and naming, any whose host directory is missing: sbx refuses
+// to create a sandbox around one, and a shared lid.yaml can name a directory
+// that only some machines have.
+func sbxExtraWorkspaces(cfg *config.Config) (mounts, missing []string) {
 	home, _ := os.UserHomeDir()
 	for _, entry := range cfg.ExtraWorkspaces {
-		if w, err := config.ParseExtraWorkspace(entry); err == nil {
-			argv = append(argv, w.Arg(home))
+		w, err := config.ParseExtraWorkspace(entry)
+		if err != nil {
+			continue
 		}
+		if info, err := os.Stat(w.HostPath(home)); err != nil || !info.IsDir() {
+			missing = append(missing, w.HostPath(home))
+			continue
+		}
+		mounts = append(mounts, w.Arg(home))
 	}
-	return argv
+	return mounts, missing
 }
 
 func sbxStaticMCP(cfg *config.Config) string {

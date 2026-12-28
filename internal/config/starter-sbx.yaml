@@ -133,7 +133,9 @@ backends:
 
     # Host directories mounted beside the project, read-only unless they end
     # in :rw: HOST or HOST:SANDBOX_PATH. Without a SANDBOX_PATH the directory
-    # keeps its host path inside the sandbox.
+    # keeps its host path inside the sandbox. A missing directory is skipped
+    # with a warning; a gitignored lid.local.yaml beside this file can
+    # override the list with your own directories.
     extra_workspaces:
       # - ~/Developer/shared-lib
       # - ~/datasets:/workspace/data:rw
