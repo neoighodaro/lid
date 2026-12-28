@@ -1214,3 +1214,15 @@ func TestNonoShellRCIsWrittenWhenTheProjectDirIsASymlink(t *testing.T) {
 		t.Errorf("rc not written through the linked project dir: %v", err)
 	}
 }
+
+func TestNonoRunsScriptsInTheProjectDirectory(t *testing.T) {
+	fake := &nonoFake{}
+	cfg := cfgFor(t, "name: api\nbackend: nono\nscripts:\n  on_start:\n    - pwd\n")
+
+	if err := Get(config.BackendNono).PrepareAgent(fake.host(), cfg); err != nil {
+		t.Fatalf("PrepareAgent: %v", err)
+	}
+	if !strings.Contains(fake.lines(), "cd \""+cfg.ProjectDir+"\"") {
+		t.Errorf("the command did not run in the project directory:\n%s", fake.lines())
+	}
+}

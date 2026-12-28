@@ -992,6 +992,7 @@ func TestSbxCreatePinsTheListedMCPServers(t *testing.T) {
 }
 
 func TestSbxWarnsAboutASkippedLocalMarketplace(t *testing.T) {
+	realHost(t)
 	missing := filepath.Join(t.TempDir(), "absent")
 	cfg := sbxCfg(t, "name: api\nclaude:\n  plugins:\n    marketplaces:\n      - "+missing+"\n    install_optional:\n      - gaia@pinktum\n")
 
@@ -1130,6 +1131,7 @@ func TestSbxCreateLeavesSizingToSbxByDefault(t *testing.T) {
 }
 
 func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
+	realHost(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home directory")
@@ -1150,6 +1152,7 @@ func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
 }
 
 func TestSbxSkipsAndWarnsAboutAMissingExtraWorkspace(t *testing.T) {
+	realHost(t)
 	missing := filepath.Join(t.TempDir(), "• Screenshots")
 	present := t.TempDir()
 	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - '"+missing+"'\n  - '"+present+"'\n")
@@ -1172,6 +1175,7 @@ func TestSbxSkipsAndWarnsAboutAMissingExtraWorkspace(t *testing.T) {
 }
 
 func TestLidLocalYamlReplacesTheExtraWorkspaces(t *testing.T) {
+	realHost(t)
 	mine := t.TempDir()
 	cfg := sbxCfgWithLocal(t, "name: api\nextra_workspaces:\n  - /nowhere/shared\n", "extra_workspaces:\n  - "+mine+"\n")
 

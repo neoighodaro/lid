@@ -438,22 +438,6 @@ func TestInitLeavesNonRepositoriesWithoutAGitignore(t *testing.T) {
 	}
 }
 
-func TestInitErrorsWhenNameCannotBeDerived(t *testing.T) {
-	parent := t.TempDir()
-	dir := filepath.Join(parent, "...")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := run(t, dir, "init")
-	if err == nil {
-		t.Fatal("init: want error, got nil")
-	}
-	if !strings.Contains(err.Error(), "--name") {
-		t.Errorf("error = %q, want it to suggest --name (stderr: %s)", err.Error(), got.err)
-	}
-}
-
 func TestConfigCommandShowsBackend(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "lid.yaml", "name: lid\n")

@@ -146,7 +146,7 @@ func TestSbxPathsUnchangedOnUnix(t *testing.T) {
 }
 
 func TestSbxSkipsAnExtraWorkspaceWrittenForAnotherSystem(t *testing.T) {
-	elsewhere := t.TempDir()
+	const elsewhere = "/opt/elsewhere"
 	cfg := windowsCfg(t, "name: api\n")
 	cfg.ExtraWorkspaces = []string{elsewhere}
 
