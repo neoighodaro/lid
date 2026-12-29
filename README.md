@@ -55,6 +55,8 @@ lid doctor        # checks lid, the backends and this project
 lid start         # builds the sandbox and starts the agent
 ```
 
+`lid init` recommends turning on [`clone: true`](docs/configuration.md#clone-cloneenabled) for sbx, which keeps the agent from writing to your copy of the project. Its work then comes back as commits rather than live edits in your editor.
+
 Later:
 
 ```sh

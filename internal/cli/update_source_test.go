@@ -113,3 +113,33 @@ func TestUpdateKeepsASourceBuildUnlessTheAnswerIsYes(t *testing.T) {
 		}
 	}
 }
+
+func updateNoticeFrom(t *testing.T, target string) string {
+	t.Helper()
+	old := updateTarget
+	t.Cleanup(func() { updateTarget = old })
+	updateTarget = func() (string, error) { return target, nil }
+
+	var out, errBuf bytes.Buffer
+	printUpdateNotice(&app.App{Version: "v1.2.3", PendingUpdate: "v1.3.0", Out: &out, Err: &errBuf})
+	return errBuf.String()
+}
+
+func TestTheUpdateNoticeNamesTheCommandThatUpgradesThisInstall(t *testing.T) {
+	for target, want := range map[string]string{
+		"/opt/homebrew/Cellar/lid/1.2.3/bin/lid": "brew upgrade lid",
+		"/home/linuxbrew/.linuxbrew/bin/lid":     "brew upgrade lid",
+		"/nix/store/abc-lid-1.2.3/bin/lid":       "nix profile upgrade lid",
+		"/Users/someone/go/bin/lid":              "go install github.com/neoighodaro/lid@latest",
+		"/Users/someone/.local/bin/lid":          "lid update",
+	} {
+		notice := updateNoticeFrom(t, target)
+
+		if !strings.Contains(notice, "run '"+want+"'") {
+			t.Errorf("from %s the notice does not say to run %q:\n%s", target, want, notice)
+		}
+		if want != "lid update" && strings.Contains(notice, "lid update") {
+			t.Errorf("from %s the notice still sends them to 'lid update', which refuses:\n%s", target, notice)
+		}
+	}
+}

@@ -1083,16 +1083,26 @@ func TestInitNamesTheUnknownBackendRatherThanAFlagItRejects(t *testing.T) {
 // sandbox already created, so a start test can exercise what lid does to a
 // sandbox somebody may already be working in.
 type sbxStartHost struct {
-	sandbox  string
-	list     string
-	hash     string
-	settings string
-	memory   string
-	paneID   string
-	herdrID  string
-	stdin    io.Reader
-	probes   [][]string
-	argv     []string
+	sandbox     string
+	list        string
+	hash        string
+	settings    string
+	memory      string
+	paneID      string
+	herdrID     string
+	stdin       io.Reader
+	interactive bool
+	noSnapshot  bool
+	notAClone   bool
+	// holdsProject says the sandbox that exists keeps the project on its own
+	// disk; secrets is what 'sbx secret ls' prints, and mcp what 'sbx mcp ls'.
+	holdsProject bool
+	secrets      map[string]string
+	mcp          string
+	hang         chan struct{}
+	noRemote     bool
+	probes       [][]string
+	argv         []string
 
 	mu       sync.Mutex
 	onAttach func(argv []string) error
@@ -1163,10 +1173,37 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 		return []byte("nono 0.74.0\n"), nil
 	case line == "sbx version":
 		return []byte("sbx version v0.54.0 4bec4a5\n"), nil
+	case strings.HasSuffix(line, "[ -d /run/sandbox/source ]"):
+		if !h.holdsProject {
+			return nil, errors.New("exit status 1")
+		}
+		return nil, nil
+	case strings.Contains(line, "sbx secret ls"):
+		for scope, out := range h.secrets {
+			if strings.Contains(line, scope) {
+				return []byte(out), nil
+			}
+		}
+		return nil, nil
+	case strings.Contains(line, "sbx mcp ls"):
+		return []byte(h.mcp), nil
 	case strings.Contains(line, "sbx ls --json"):
 		return []byte(h.list), nil
 	case strings.Contains(line, "sbx ls"):
 		return []byte(h.sandbox + "\n"), nil
+	case strings.Contains(line, ".lid-sync-id"):
+		if h.hang != nil {
+			<-h.hang
+		}
+		if h.notAClone {
+			return []byte("not-a-clone\n"), nil
+		}
+		if h.noSnapshot {
+			return []byte("fatal: not a git repository\n"), errors.New("exit status 128")
+		}
+		return []byte("20261229-101500\n"), nil
+	case argv[0] == "git" && h.noRemote:
+		return []byte("fatal: 'sandbox-api' does not appear to be a git repository\n"), errors.New("exit status 128")
 	case strings.Contains(line, ".claude/projects/"):
 		return []byte(h.memory), nil
 	case strings.Contains(line, ".lid-config-hash"):
@@ -1232,11 +1269,14 @@ func runSbxStartErr(t *testing.T, cwd string, h *sbxStartHost, args ...string) (
 		Out:     &out,
 		Err:     &errBuf,
 		Cwd:     cwd,
-		Exec:    h.exec,
-		Host:    backend.Host{LookPath: h.lookPath, Output: h.output, Exec: h.exec},
-		Attach:  h.attach,
-		Zellij:  zellij.Session{PaneID: h.paneID, Run: h.zellij},
-		Herdr:   herdr.Session{TerminalID: h.herdrID, Run: h.herdr},
+
+		Interactive: h.interactive,
+
+		Exec:   h.exec,
+		Host:   backend.Host{LookPath: h.lookPath, Output: h.output, Exec: h.exec},
+		Attach: h.attach,
+		Zellij: zellij.Session{PaneID: h.paneID, Run: h.zellij},
+		Herdr:  herdr.Session{TerminalID: h.herdrID, Run: h.herdr},
 	}
 	if h.noAttach {
 		a.Attach = nil
@@ -1780,6 +1820,10 @@ func TestTheUpdateNoticeStaysQuietWhenNothingIsPending(t *testing.T) {
 }
 
 func TestTheUpdateNoticeNamesBothVersionsAndTheCommandToRun(t *testing.T) {
+	old := updateTarget
+	t.Cleanup(func() { updateTarget = old })
+	updateTarget = func() (string, error) { return "/usr/local/bin/lid", nil }
+
 	var out, errBuf bytes.Buffer
 	a := &app.App{Version: "v1.2.3", PendingUpdate: "v1.3.0", Out: &out, Err: &errBuf}
 
@@ -2349,5 +2393,93 @@ func TestPaneRunIsHidden(t *testing.T) {
 	got, _ := run(t, t.TempDir(), "--help")
 	if strings.Contains(got.out, "pane-run") {
 		t.Errorf("pane-run is listed in help:\n%s", got.out)
+	}
+}
+
+func TestInitSuggestsCloneForSbx(t *testing.T) {
+	dir := t.TempDir()
+	got, err := run(t, dir, "init", config.BackendSbx)
+	if err != nil {
+		t.Fatalf("init sbx: %v (stderr: %s)", err, got.err)
+	}
+
+	path := filepath.Join(dir, ".config", "lid", "lid.yaml")
+	for _, want := range []string{
+		"Recommended",
+		"'clone: true'",
+		"backends.sbx",
+		path,
+		"cannot write to your copy of the project",
+		"live in your editor",
+		"commits",
+		"'lid git pull'",
+	} {
+		if !strings.Contains(got.out, want) {
+			t.Errorf("init sbx does not say %q:\n%s", want, got.out)
+		}
+	}
+}
+
+func TestInitSuggestsCloneWhenNoBackendIsNamed(t *testing.T) {
+	got, err := run(t, t.TempDir(), "init")
+	if err != nil {
+		t.Fatalf("init: %v (stderr: %s)", err, got.err)
+	}
+	if !strings.Contains(got.out, "'clone: true'") {
+		t.Errorf("init does not suggest clone:\n%s", got.out)
+	}
+}
+
+func TestInitForNonoPointsAtSbxForClone(t *testing.T) {
+	got, err := run(t, t.TempDir(), "init", config.BackendNono)
+	if err != nil {
+		t.Fatalf("init nono: %v (stderr: %s)", err, got.err)
+	}
+
+	for _, want := range []string{
+		"nono always works in the project itself",
+		"'lid start sbx'",
+		"'clone: true'",
+		"backends.sbx",
+		"live in your editor",
+		"commits",
+		"'lid git pull'",
+	} {
+		if !strings.Contains(got.out, want) {
+			t.Errorf("init nono does not say %q:\n%s", want, got.out)
+		}
+	}
+	if strings.Contains(got.out, "Recommended: set") {
+		t.Errorf("init nono suggests clone as if nono honoured it:\n%s", got.out)
+	}
+}
+
+func TestInitLeavesCloneOffInTheConfigItWrites(t *testing.T) {
+	for _, backend := range config.Backends {
+		dir := t.TempDir()
+		if _, err := run(t, dir, "init", backend); err != nil {
+			t.Fatalf("init %s: %v", backend, err)
+		}
+		cfg, err := config.LoadFor(dir, "", config.BackendSbx)
+		if err != nil {
+			t.Fatalf("the %s config init wrote does not load for sbx: %v", backend, err)
+		}
+		if cfg.Clone.Enabled {
+			t.Errorf("init %s turned clone on without being asked", backend)
+		}
+	}
+}
+
+func TestInitDoesNotSuggestCloneWhenItWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := run(t, dir, "init"); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	got, err := run(t, dir, "init")
+	if err != nil {
+		t.Fatalf("second init: %v", err)
+	}
+	if strings.Contains(got.out, "clone") {
+		t.Errorf("init wrote nothing but still suggested clone:\n%s", got.out)
 	}
 }

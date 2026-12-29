@@ -22,6 +22,8 @@ type sbxFake struct {
 	sandboxes []string
 	hash      string
 	mcp       []string
+	// secretScopes are the 'sbx secret ls' scope flags that hold a github secret.
+	secretScopes []string
 	// remoteControl is what 'sbx settings get claude.remoteControl' prints;
 	// empty stands for a sbx too old to have the setting.
 	remoteControl string
@@ -61,6 +63,17 @@ func (f *sbxFake) host() Host {
 					return []byte("unknown command \"settings\" for \"sbx\"\n"), errors.New("exit status 1")
 				}
 				return []byte(f.remoteControl + "\n"), nil
+			}
+			if len(argv) > 2 && argv[1] == "mcp" && (argv[2] == "add" || argv[2] == "rm") {
+				return nil, nil
+			}
+			if len(argv) > 2 && argv[1] == "secret" && argv[2] == "ls" {
+				for _, scope := range f.secretScopes {
+					if strings.Contains(strings.Join(argv, " "), scope) {
+						return []byte("github\n"), nil
+					}
+				}
+				return nil, nil
 			}
 			if len(argv) > 2 && argv[1] == "mcp" && argv[2] == "ls" {
 				return []byte(strings.Join(f.mcp, "\n") + "\n"), nil

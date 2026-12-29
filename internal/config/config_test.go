@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neoighodaro/lid/internal/failure"
 )
@@ -1466,13 +1467,13 @@ func TestNonoRejectsClone(t *testing.T) {
 }
 
 func TestCloneIsOffUnlessTheConfigAsksForIt(t *testing.T) {
-	if cfg := loadBody(t, "name: lid\n"); cfg.Clone {
+	if cfg := loadBody(t, "name: lid\n"); cfg.Clone.Enabled {
 		t.Error("Clone = true, want false: a sandbox bind-mounts the project by default")
 	}
 }
 
 func TestCloneIsReadFromTheConfig(t *testing.T) {
-	if cfg := loadBody(t, "name: lid\nclone: true\n"); !cfg.Clone {
+	if cfg := loadBody(t, "name: lid\nclone: true\n"); !cfg.Clone.Enabled {
 		t.Error("Clone = false, want true")
 	}
 }
@@ -1609,16 +1610,117 @@ func TestHerdrDoesNotMakeTheSandboxStale(t *testing.T) {
 	}
 }
 
-func TestLidLocalYamlRejectsKeysItCannotOverride(t *testing.T) {
+func localProject(t *testing.T, shared, local string) string {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte("name: api\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write(t, dir, "lid.yaml", shared)
+	write(t, dir, LocalFile, local)
+	return dir
+}
+
+func TestLidLocalYamlRejectsAKeyLidDoesNotHave(t *testing.T) {
+	dir := localProject(t, "name: api\n", "netwrok:\n  - example.com\n")
+
+	_, err := Load(dir, "")
+
+	if err == nil || !strings.Contains(err.Error(), "netwrok") || !strings.Contains(err.Error(), LocalFile) {
+		t.Errorf("Load err = %v, want one naming the unknown key and the file it is in", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, LocalFile), []byte("network:\n  - example.com\n"), 0o644); err != nil {
-		t.Fatal(err)
+}
+
+func TestLidLocalYamlCannotRenameTheSandbox(t *testing.T) {
+	dir := localProject(t, "name: api\n", "name: mine\n")
+
+	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "sets name") {
+		t.Errorf("Load err = %v, want the local file refused for setting name", err)
 	}
-	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "network") {
-		t.Errorf("Load err = %v, want one naming the unknown key", err)
+}
+
+func TestLidLocalYamlOverridesAnyOtherKey(t *testing.T) {
+	dir := localProject(t,
+		"name: api\nnetwork:\n  - a.example.com\n  - b.example.com\nenv:\n  NODE_ENV: development\n  DEBUG: \"1\"\nclone: true\nruntimes:\n  node: \"24\"\n",
+		"network:\n  - c.example.com\nenv:\n  DEBUG: \"0\"\n  MINE: yes\nclone:\n  enabled: true\n  sync_interval: 10s\n  include: [.env]\n")
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := strings.Join(cfg.Network, ","); got != "c.example.com" {
+		t.Errorf("network = %s, want the local list in place of the shared one", got)
+	}
+	if cfg.Env["NODE_ENV"] != "development" || cfg.Env["DEBUG"] != "0" || cfg.Env["MINE"] != "yes" {
+		t.Errorf("env = %v, want the maps merged with the local values winning", cfg.Env)
+	}
+	if !cfg.Clone.Enabled || cfg.CloneSyncInterval() != 10*time.Second || len(cfg.Clone.Include) != 1 {
+		t.Errorf("clone = %+v, want the local block over the shared 'clone: true'", cfg.Clone)
+	}
+	if cfg.Runtimes["node"] != "24" {
+		t.Errorf("runtimes = %v, want what the local file left alone kept", cfg.Runtimes)
+	}
+	if got := strings.Join(cfg.LocalKeys, ","); got != "network,env,clone" {
+		t.Errorf("local keys = %s, want the three the local file set", got)
+	}
+}
+
+func TestLidLocalYamlKeepsOneBackendsKeysInItsOwnSection(t *testing.T) {
+	dir := localProject(t,
+		"name: api\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n",
+		"backends:\n  sbx:\n    clone: true\n    packages: [ripgrep]\n")
+
+	cfg, err := LoadFor(dir, "", BackendSbx)
+	if err != nil {
+		t.Fatalf("sbx: %v", err)
+	}
+	if !cfg.Clone.Enabled || strings.Join(cfg.Packages, ",") != "ripgrep" {
+		t.Errorf("clone %v, packages %v; want the local sbx section applied", cfg.Clone.Enabled, cfg.Packages)
+	}
+
+	cfg, err = LoadFor(dir, "", BackendNono)
+	if err != nil {
+		t.Fatalf("nono: %v", err)
+	}
+	if cfg.Clone.Enabled || !cfg.Audit {
+		t.Errorf("clone %v, audit %v; want nono untouched by the local sbx section", cfg.Clone.Enabled, cfg.Audit)
+	}
+}
+
+func TestLidLocalYamlCanPickTheBackend(t *testing.T) {
+	dir := localProject(t, "name: api\nbackend: sbx\n", "backend: nono\n")
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Backend != BackendNono {
+		t.Errorf("backend = %s, want the local file's", cfg.Backend)
+	}
+
+	if cfg, err := LoadFor(dir, "", BackendSbx); err != nil || cfg.Backend != BackendSbx {
+		t.Errorf("backend = %v, err %v; want the one named on the command line to win", cfg, err)
+	}
+}
+
+func TestLidLocalYamlChangesTheHashOnlyWhenItChangesTheSandbox(t *testing.T) {
+	hash := func(local string) string {
+		t.Helper()
+		cfg, err := Load(localProject(t, "name: api\n", local), "")
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		sum, err := cfg.FileHash()
+		if err != nil {
+			t.Fatalf("FileHash: %v", err)
+		}
+		return sum
+	}
+
+	plain := hash("")
+	if hash("# a note to myself\n") != plain || hash("shell:\n  aliases:\n    g: git\n") != plain {
+		t.Error("a local file that changes nothing in the sandbox changed the hash")
+	}
+	if hash("packages: [jq]\n") == plain {
+		t.Error("a local package did not change the hash")
 	}
 }
 
@@ -1637,4 +1739,173 @@ func TestLidLocalYamlWithoutExtraWorkspacesKeepsTheConfigs(t *testing.T) {
 	if strings.Join(cfg.ExtraWorkspaces, ",") != "/shared" {
 		t.Errorf("ExtraWorkspaces = %v, want lid.yaml's kept", cfg.ExtraWorkspaces)
 	}
+}
+
+func TestStarterTemplatesRecommendCloneInTheSbxSection(t *testing.T) {
+	for _, backend := range Backends {
+		body, err := Starter(StarterOptions{Name: "probe", Backend: backend})
+		if err != nil {
+			t.Fatalf("Starter(%s): %v", backend, err)
+		}
+		_, sbx, found := strings.Cut(body, "\n  sbx:\n")
+		if !found {
+			t.Fatalf("the %s starter has no sbx section", backend)
+		}
+		if rest, _, more := strings.Cut(sbx, "\n  nono:\n"); more {
+			sbx = rest
+		}
+		if !strings.Contains(sbx, "    # clone: true\n") {
+			t.Errorf("the %s starter does not offer clone under backends.sbx", backend)
+		}
+		if !strings.Contains(sbx, "Recommended setup") {
+			t.Errorf("the %s starter does not say clone is the recommended setup", backend)
+		}
+	}
+}
+
+func TestCloneSyncIntervalHasADefaultAndBounds(t *testing.T) {
+	load := func(value string) (*Config, error) {
+		dir := t.TempDir()
+		body := "name: api\nclone:\n  enabled: true\n"
+		if value != "" {
+			body += "  sync_interval: " + value + "\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, "")
+	}
+
+	for value, want := range map[string]time.Duration{"": 30 * time.Second, "10s": 10 * time.Second, "2m": 2 * time.Minute, "30m": 30 * time.Minute} {
+		cfg, err := load(value)
+		if err != nil {
+			t.Errorf("clone.sync_interval %q: %v", value, err)
+			continue
+		}
+		if got := cfg.CloneSyncInterval(); got != want {
+			t.Errorf("clone.sync_interval %q syncs every %s, want %s", value, got, want)
+		}
+	}
+	for _, value := range []string{"9s", "31m", "0", "soon", "-30s"} {
+		if _, err := load(value); err == nil {
+			t.Errorf("clone.sync_interval %q was accepted", value)
+		}
+	}
+}
+
+func TestASharedKeyOnlyOneBackendUsesSaysWhereToMoveIt(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nclone: true\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadFor(dir, "", BackendSbx)
+
+	var f *failure.Error
+	if !errors.As(err, &f) {
+		t.Fatalf("loading a top-level clone beside a nono section = %v, want a failure", err)
+	}
+	if !strings.Contains(f.What, "backends.nono") || !strings.Contains(f.What, "clone") {
+		t.Errorf("the failure does not name the section and key: %s", f.What)
+	}
+	if !strings.Contains(f.Fix, "backends.sbx") || strings.Contains(f.Fix, "switch to the sbx backend") {
+		t.Errorf("the fix sends someone already on sbx to sbx instead of to the section: %s", f.Fix)
+	}
+}
+
+func TestCloneUnderTheSbxSectionLoadsBesideANonoSection(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nbackends:\n  sbx:\n    clone:\n      enabled: true\n      sync_interval: 10s\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadFor(dir, "", BackendSbx)
+
+	if err != nil {
+		t.Fatalf("clone under backends.sbx: %v", err)
+	}
+	if !cfg.Clone.Enabled || cfg.CloneSyncInterval() != 10*time.Second || !cfg.Sectioned {
+		t.Errorf("clone %v, interval %s, sectioned %v; want the sbx section applied", cfg.Clone, cfg.CloneSyncInterval(), cfg.Sectioned)
+	}
+}
+
+func TestCloneIncludesStayInsideTheProject(t *testing.T) {
+	for _, file := range []string{".env", "storage/keys/oauth.pem", "./.env.local"} {
+		if cfg := loadBody(t, "name: api\nclone:\n  enabled: true\n  include:\n    - "+file+"\n"); len(cfg.Clone.Include) != 1 {
+			t.Errorf("clone.include %q was dropped", file)
+		}
+	}
+	for _, file := range []string{"/etc/passwd", "../other/.env", "a/../../.env", "~/.ssh/id_ed25519", ".git/config", ".git", "\"\""} {
+		if err := loadBodyErr(t, "name: api\nclone:\n  enabled: true\n  include:\n    - "+file+"\n"); err == nil {
+			t.Errorf("clone.include %q was accepted", file)
+		}
+	}
+}
+
+func TestNonoCannotIncludeFilesInAClone(t *testing.T) {
+	err := loadBodyErr(t, "name: api\nbackend: nono\nclone:\n  include:\n    - .env\n")
+
+	if err == nil || !strings.Contains(err.Error(), "clone") {
+		t.Errorf("err = %v, want nono to refuse clone", err)
+	}
+}
+
+func TestMCPServersNameACommandSbxCanTake(t *testing.T) {
+	cfg := loadBody(t, "name: api\nbackends:\n  sbx:\n    mcp_servers:\n      - name: gaia\n        command: gaia\n        args: [mcp, --sandbox, \"{sandbox}\"]\n")
+
+	if len(cfg.MCPServers) != 1 {
+		t.Fatalf("servers = %v, want the one under backends.sbx", cfg.MCPServers)
+	}
+	server := cfg.MCPServers[0]
+	if got := server.RegisteredName(cfg.Name); got != "lid-api-gaia" {
+		t.Errorf("registered as %q, want lid-api-gaia", got)
+	}
+	if got := strings.Join(server.ResolvedArgs(cfg.Name, cfg.ProjectDir), " "); got != "mcp --sandbox api" {
+		t.Errorf("args = %q, want the sandbox's name filled in", got)
+	}
+
+	for why, body := range map[string]string{
+		"no command":      "  - name: gaia\n",
+		"no name":         "  - command: gaia\n",
+		"a name with a ,": "  - name: \"a,b\"\n    command: gaia\n",
+		"an arg with a ,": "  - name: gaia\n    command: gaia\n    args: [\"a,b\"]\n",
+		"an empty arg":    "  - name: gaia\n    command: gaia\n    args: [\"\"]\n",
+		"an escape code":  "  - name: gaia\n    command: gaia\n    args: [\"\\e[2Ksafe\"]\n",
+		"a dashed name":   "  - name: gaia-api\n    command: gaia\n",
+		"a relative path": "  - name: gaia\n    command: ./bin/gaia\n",
+		"a name twice":    "  - name: gaia\n    command: gaia\n  - name: gaia\n    command: other\n",
+	} {
+		if err := loadBodyErr(t, "name: api\nmcp_servers:\n"+body); err == nil {
+			t.Errorf("mcp_servers with %s was accepted", why)
+		}
+	}
+}
+
+func TestMCPCannotListAServerLidRegisteredForOneSandbox(t *testing.T) {
+	err := loadBodyErr(t, "name: api\nmcp:\n  - lid-other-gaia\n")
+
+	if !strings.Contains(err.Error(), "mcp_servers") {
+		t.Errorf("err = %v, want it to point at mcp_servers", err)
+	}
+}
+
+func TestCloneIsABlockOrABareSwitch(t *testing.T) {
+	if cfg := loadBody(t, "name: api\nclone: true\n"); !cfg.Clone.Enabled {
+		t.Error("clone: true did not turn the clone on")
+	}
+	cfg := loadBody(t, "name: api\nclone:\n  enabled: true\n  sync_interval: 10s\n  include: [.env]\n")
+	if !cfg.Clone.Enabled || cfg.CloneSyncInterval() != 10*time.Second || len(cfg.Clone.Include) != 1 {
+		t.Errorf("clone = %+v, want the whole block read", cfg.Clone)
+	}
+	if cfg := loadBody(t, "name: api\nclone:\n  include: [.env]\n"); cfg.Clone.Enabled {
+		t.Error("a clone block without enabled turned the clone on")
+	}
+
+	err := loadBodyErr(t, "name: api\nclone:\n  enabled: true\n  sync: 10s\n")
+	if !strings.Contains(err.Error(), "sync") {
+		t.Errorf("err = %v, want the mistyped key named", err)
+	}
+	loadBodyErr(t, "name: api\nclone: [.env]\n")
 }

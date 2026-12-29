@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,9 @@ func labelWidth(rows [][2]string) int {
 
 func configBackendRow(cfg *config.Config) string {
 	if cfg.BackendSource == config.SourceFile {
+		if slices.Contains(cfg.LocalKeys, "backend") {
+			return cfg.Backend + ", from " + config.LocalFile
+		}
 		return cfg.Backend + ", from " + filepath.Base(cfg.Path)
 	}
 	return backendRow(cfg)
@@ -64,12 +68,17 @@ func configRows(cfg *config.Config) [][2]string {
 		{"agent", cfg.Agent},
 		{"backend", configBackendRow(cfg)},
 	}
+	if len(cfg.LocalKeys) > 0 {
+		rows = append(rows, [2]string{"local", config.LocalFile + " sets " + strings.Join(cfg.LocalKeys, ", ")})
+	}
 
 	for _, row := range [][2]string{
 		{"base_image", cfg.BaseImage},
 		{"template", cfg.Template},
 		{"workspace", cfg.Workspace},
-		{"clone", boolRow(cfg.Clone)},
+		{"clone", boolRow(cfg.Clone.Enabled)},
+		{"clone.sync_interval", cfg.Clone.SyncInterval},
+		{"clone.include", strings.Join(cfg.Clone.Include, ", ")},
 		{"resources.cpus", cpusRow(cfg.Resources.CPUs)},
 		{"resources.memory", cfg.Resources.Memory},
 		{"extra_workspaces", strings.Join(cfg.ExtraWorkspaces, ", ")},
@@ -94,6 +103,7 @@ func configRows(cfg *config.Config) [][2]string {
 		{"supports_remote_control", boolRow(cfg.RemoteControl)},
 		{"bridges", joinBridges(cfg.Bridges)},
 		{"mcp", strings.Join(cfg.MCP, ", ")},
+		{"mcp_servers", joinMCPServers(cfg.MCPServers)},
 		{"shell.directory", cfg.Shell.Directory},
 		{"shell.aliases", joinKeys(cfg.Shell.Aliases)},
 		{"claude.theme", cfg.Claude.Theme},
@@ -156,6 +166,14 @@ func joinBridges(bridges []config.Bridge) string {
 			part += " as " + b.Env
 		}
 		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func joinMCPServers(servers []config.MCPServer) string {
+	parts := make([]string, 0, len(servers))
+	for _, server := range servers {
+		parts = append(parts, server.Name+": "+strings.Join(append([]string{server.Command}, server.Args...), " "))
 	}
 	return strings.Join(parts, ", ")
 }

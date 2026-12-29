@@ -93,7 +93,7 @@ func lidCheck(a *app.App) check {
 	if update.IsNewer(a.Version, latest) {
 		c.level = checkWarn
 		c.detail += ", " + latest + " is out"
-		c.fix = "run 'lid update' to install it"
+		c.fix = upgradeAdvice()
 	}
 	return c
 }

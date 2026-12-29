@@ -57,6 +57,7 @@ func NewRootCommand(a *app.App) *cobra.Command {
 		newStatusCommand(a),
 		newDoctorCommand(a),
 		newStopCommand(a),
+		newGitCommand(a),
 		newNetworkCommand(a),
 		newHandoffCommand(a),
 		newUpdateCommand(a),
@@ -127,5 +128,16 @@ func printUpdateNotice(a *app.App) {
 		return
 	}
 	fmt.Fprintln(a.Err, ui.Err.Warn.Render("lid "+a.PendingUpdate+" is out; you are on "+a.Version))
-	fmt.Fprintln(a.Err, ui.Err.Info.Render("  run 'lid update' to install it"))
+	fmt.Fprintln(a.Err, ui.Err.Info.Render("  "+upgradeAdvice()))
+}
+
+// upgradeAdvice names the command that upgrades this lid: its own updater, or
+// the package manager's when one installed it and 'lid update' would refuse.
+func upgradeAdvice() string {
+	if target, err := updateTarget(); err == nil {
+		if manager, ok := update.ManagedBy(target); ok {
+			return "run '" + manager.Upgrade + "' to install it"
+		}
+	}
+	return "run 'lid update' to install it"
 }

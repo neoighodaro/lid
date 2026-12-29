@@ -117,13 +117,23 @@ backends:
     # copied, and the project stays reachable at the host path either way.
     # workspace: /workspace
 
-    # Work on a git clone kept on the sandbox's own disk instead of sharing the
-    # host's copy. The project keeps the same path, but the agent's commits
-    # come back over the 'sandbox-<name>' git remote rather than appearing in
-    # your editor. Worth it when a dev server churns files: the shared mount
-    # can go stale under load, and after that nothing in the sandbox can read
-    # its own working directory until the sandbox restarts.
+    # Recommended setup. Work on a git clone kept on the sandbox's own disk
+    # instead of sharing the host's copy, so the agent cannot write to your
+    # copy of the project, which 'lid start' otherwise warns about. The
+    # project keeps the same path, but the agent's edits don't appear live in
+    # your editor: its commits come back when you run 'lid git pull'. Files
+    # git ignores, like .env, are not in the clone. Removing the sandbox
+    # removes the clone, so lid copies its work into refs/lid/ in your
+    # repository as it goes. It also helps when a dev server churns files:
+    # the shared mount can go stale under load, and after that nothing in the
+    # sandbox can read its own working directory until the sandbox restarts.
     # clone: true
+
+    # To say more, write clone as a block in place of the line above, with
+    # 'enabled' set to true. Its 'sync_interval' is how often the clone's work
+    # is copied out while a session runs, from 10s to 30m, 30s by default. Its
+    # 'include' lists files git ignores that the project still needs, such as
+    # .env, copied into the clone when the sandbox is created.
 
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU
     # and half the host's memory. Changing them takes 'lid start --rebuild'.
@@ -168,6 +178,14 @@ backends:
     # server registered on your host, and local ones run outside the sandbox.
     mcp:
       # - gaia-my-project
+
+    # MCP servers lid registers with sbx for this sandbox alone. {sandbox}
+    # becomes the sandbox's name and {project} the project's path. The command runs on your machine, outside
+    # the sandbox, so lid asks before registering one it has not shown you.
+    mcp_servers:
+      # - name: myserver
+      #   command: my-server
+      #   args: [mcp, --sandbox, "{sandbox}"]
 
     # Instructions injected into the agent's memory file.
     # memory: |
