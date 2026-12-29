@@ -1610,16 +1610,117 @@ func TestHerdrDoesNotMakeTheSandboxStale(t *testing.T) {
 	}
 }
 
-func TestLidLocalYamlRejectsKeysItCannotOverride(t *testing.T) {
+func localProject(t *testing.T, shared, local string) string {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte("name: api\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write(t, dir, "lid.yaml", shared)
+	write(t, dir, LocalFile, local)
+	return dir
+}
+
+func TestLidLocalYamlRejectsAKeyLidDoesNotHave(t *testing.T) {
+	dir := localProject(t, "name: api\n", "netwrok:\n  - example.com\n")
+
+	_, err := Load(dir, "")
+
+	if err == nil || !strings.Contains(err.Error(), "netwrok") || !strings.Contains(err.Error(), LocalFile) {
+		t.Errorf("Load err = %v, want one naming the unknown key and the file it is in", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, LocalFile), []byte("network:\n  - example.com\n"), 0o644); err != nil {
-		t.Fatal(err)
+}
+
+func TestLidLocalYamlCannotRenameTheSandbox(t *testing.T) {
+	dir := localProject(t, "name: api\n", "name: mine\n")
+
+	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "sets name") {
+		t.Errorf("Load err = %v, want the local file refused for setting name", err)
 	}
-	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "network") {
-		t.Errorf("Load err = %v, want one naming the unknown key", err)
+}
+
+func TestLidLocalYamlOverridesAnyOtherKey(t *testing.T) {
+	dir := localProject(t,
+		"name: api\nnetwork:\n  - a.example.com\n  - b.example.com\nenv:\n  NODE_ENV: development\n  DEBUG: \"1\"\nclone: true\nruntimes:\n  node: \"24\"\n",
+		"network:\n  - c.example.com\nenv:\n  DEBUG: \"0\"\n  MINE: yes\nclone:\n  enabled: true\n  sync_interval: 10s\n  include: [.env]\n")
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := strings.Join(cfg.Network, ","); got != "c.example.com" {
+		t.Errorf("network = %s, want the local list in place of the shared one", got)
+	}
+	if cfg.Env["NODE_ENV"] != "development" || cfg.Env["DEBUG"] != "0" || cfg.Env["MINE"] != "yes" {
+		t.Errorf("env = %v, want the maps merged with the local values winning", cfg.Env)
+	}
+	if !cfg.Clone.Enabled || cfg.CloneSyncInterval() != 10*time.Second || len(cfg.Clone.Include) != 1 {
+		t.Errorf("clone = %+v, want the local block over the shared 'clone: true'", cfg.Clone)
+	}
+	if cfg.Runtimes["node"] != "24" {
+		t.Errorf("runtimes = %v, want what the local file left alone kept", cfg.Runtimes)
+	}
+	if got := strings.Join(cfg.LocalKeys, ","); got != "network,env,clone" {
+		t.Errorf("local keys = %s, want the three the local file set", got)
+	}
+}
+
+func TestLidLocalYamlKeepsOneBackendsKeysInItsOwnSection(t *testing.T) {
+	dir := localProject(t,
+		"name: api\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n",
+		"backends:\n  sbx:\n    clone: true\n    packages: [ripgrep]\n")
+
+	cfg, err := LoadFor(dir, "", BackendSbx)
+	if err != nil {
+		t.Fatalf("sbx: %v", err)
+	}
+	if !cfg.Clone.Enabled || strings.Join(cfg.Packages, ",") != "ripgrep" {
+		t.Errorf("clone %v, packages %v; want the local sbx section applied", cfg.Clone.Enabled, cfg.Packages)
+	}
+
+	cfg, err = LoadFor(dir, "", BackendNono)
+	if err != nil {
+		t.Fatalf("nono: %v", err)
+	}
+	if cfg.Clone.Enabled || !cfg.Audit {
+		t.Errorf("clone %v, audit %v; want nono untouched by the local sbx section", cfg.Clone.Enabled, cfg.Audit)
+	}
+}
+
+func TestLidLocalYamlCanPickTheBackend(t *testing.T) {
+	dir := localProject(t, "name: api\nbackend: sbx\n", "backend: nono\n")
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Backend != BackendNono {
+		t.Errorf("backend = %s, want the local file's", cfg.Backend)
+	}
+
+	if cfg, err := LoadFor(dir, "", BackendSbx); err != nil || cfg.Backend != BackendSbx {
+		t.Errorf("backend = %v, err %v; want the one named on the command line to win", cfg, err)
+	}
+}
+
+func TestLidLocalYamlChangesTheHashOnlyWhenItChangesTheSandbox(t *testing.T) {
+	hash := func(local string) string {
+		t.Helper()
+		cfg, err := Load(localProject(t, "name: api\n", local), "")
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		sum, err := cfg.FileHash()
+		if err != nil {
+			t.Fatalf("FileHash: %v", err)
+		}
+		return sum
+	}
+
+	plain := hash("")
+	if hash("# a note to myself\n") != plain || hash("shell:\n  aliases:\n    g: git\n") != plain {
+		t.Error("a local file that changes nothing in the sandbox changed the hash")
+	}
+	if hash("packages: [jq]\n") == plain {
+		t.Error("a local package did not change the hash")
 	}
 }
 

@@ -176,13 +176,7 @@ A directory that does not exist on this machine is skipped with a warning rather
 
 A `:rw` mount lets the agent leave files your machine may later run, so lid warns about each one when it starts. See [the project folder is shared](backends.md#the-project-folder-is-shared).
 
-To override the mounts on your own machine, put `extra_workspaces` in a `lid.local.yaml` beside `lid.yaml`. When it sets `extra_workspaces`, that list is used instead of the one in `lid.yaml`; without the key, or without the file, `lid.yaml`'s list applies as it is. `extra_workspaces` is the only key it takes. `lid init` gitignores it at the project root and in `.config/lid/`, and changing it takes `lid start --rebuild`.
-
-```yaml
-# lid.local.yaml
-extra_workspaces:
-  - "~/Documents/• Screenshots"
-```
+To use your own mounts without changing the shared file, set `extra_workspaces` in [`lid.local.yaml`](#lidlocalyaml). Its list is used in place of this one.
 
 ### `resources.cpus`
 
@@ -491,3 +485,34 @@ backends:
 ```
 
 When a section sets `template`, keep `runtimes` and `scripts.on_start` out of the shared config.
+
+## Local overrides
+
+### `lid.local.yaml`
+
+A `lid.local.yaml` beside `lid.yaml` holds one person's overrides: your own directories, your own tools, the settings you don't want to impose on the team. `lid init` gitignores it at the project root and in `.config/lid/`.
+
+It takes the same keys as `lid.yaml`, apart from `name`. The name is the sandbox's, and the work lid saves from it is filed under it, so it is set in one place.
+
+- A list or a single value in the local file takes the place of the shared one. That lets you drop an entry as well as add one.
+- A map, such as `env` or `clone`, is merged key by key, with your values winning.
+- A key you leave out keeps the shared value.
+- Keys for one backend go under `backends:` here too. A top-level `clone` in the local file fails the same way it would in `lid.yaml` when the project also has a nono section.
+- `backend` picks your default backend. A backend named on the command line still wins.
+
+```yaml
+# lid.local.yaml
+backends:
+  sbx:
+    clone:
+      enabled: true
+      sync_interval: 10s
+      include:
+        - .env
+    extra_workspaces:
+      - ~/Developer/shared-lib
+```
+
+Changing it takes `lid start --rebuild` whenever the same change in `lid.yaml` would. `lid config` shows the merged result and names the keys the local file set.
+
+The file sits in the project, so an agent that shares the folder can write to it as it can to `lid.yaml`. It gets no extra trust: the questions lid asks before sharing folders or registering [`mcp_servers`](#mcp_serversname-mcp_serverscommand-mcp_serversargs) look at the merged config.

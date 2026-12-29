@@ -406,6 +406,8 @@ type Config struct {
 	LocalPath     string        `yaml:"-"`
 	ProjectDir    string        `yaml:"-"`
 	BackendSource BackendSource `yaml:"-"`
+	// LocalKeys are the top-level keys the local file set.
+	LocalKeys []string `yaml:"-"`
 	// Sectioned says the file keeps per-backend keys under backends:.
 	Sectioned bool   `yaml:"-"`
 	Selected  string `yaml:"-"`
@@ -511,6 +513,11 @@ func ParseFor(path, backend string) (*Config, error) {
 		return nil, failure.New("%s", cleanYAMLError(err)).At(ref)
 	}
 
+	local, err := localBackend(path)
+	if err != nil {
+		return nil, err
+	}
+
 	active, source := backend, SourceFlag
 	switch {
 	case backend != "":
@@ -519,6 +526,8 @@ func ParseFor(path, backend string) (*Config, error) {
 				return nil, failure.At(err, ref)
 			}
 		}
+	case local != "":
+		active, source = local, SourceFile
 	case file.Backend != "":
 		active, source = file.Backend, SourceFile
 	default:
@@ -530,9 +539,6 @@ func ParseFor(path, backend string) (*Config, error) {
 		return nil, failure.At(err, ref)
 	}
 	cfg.BackendSource = source
-	if err := applyLocal(cfg); err != nil {
-		return nil, err
-	}
 	if err := validated(cfg); err != nil {
 		return nil, err
 	}
@@ -564,16 +570,17 @@ func ParseFor(path, backend string) (*Config, error) {
 	return cfg, nil
 }
 
-// configFor builds the config backend sees, with its defaults applied. A file
-// without sections reuses plain, already strictly decoded, as is.
+// configFor builds the config backend sees, with the local file laid over it
+// and its defaults applied. A file with no sections and no local file reuses
+// plain, already strictly decoded, as is.
 func configFor(data []byte, path, backend string, plain *Config) (*Config, bool, error) {
-	doc, hasSections, err := effectiveDocument(data, backend)
+	doc, hasSections, local, err := mergedDocument(data, path, backend)
 	if err != nil {
 		return nil, hasSections, err
 	}
 	cfg := &Config{}
 	switch {
-	case !hasSections && plain != nil:
+	case !hasSections && local == nil && plain != nil:
 		cfg = plain
 	case doc != nil:
 		if err := doc.Decode(cfg); err != nil {
@@ -581,6 +588,9 @@ func configFor(data []byte, path, backend string, plain *Config) (*Config, bool,
 		}
 	}
 	cfg.Path, cfg.ProjectDir = path, projectDirFor(path)
+	if local != nil {
+		cfg.LocalPath, cfg.LocalKeys = localPathFor(path), local
+	}
 	cfg.Backend = backend
 	if cfg.Agent == "" {
 		cfg.Agent = DefaultAgent
@@ -603,41 +613,116 @@ func validated(cfg *Config) error {
 }
 
 // LocalFile sits beside a config and holds one person's overrides of it. It
-// is gitignored, so a shared lid.yaml can name mounts each teammate points at
-// their own directories.
+// is gitignored, so a shared lid.yaml can leave to each teammate what only
+// their machine knows: their own directories, their own tools.
 const LocalFile = "lid.local.yaml"
-
-type localOverrides struct {
-	ExtraWorkspaces *[]string `yaml:"extra_workspaces"`
-}
 
 func localPathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), LocalFile)
 }
 
-// applyLocal lays the lid.local.yaml beside cfg over it. A key it sets
-// overrides the config's value; one it leaves out keeps the config's.
-func applyLocal(cfg *Config) error {
-	path := localPathFor(cfg.Path)
-	data, err := os.ReadFile(path)
+// readLocal returns the local file beside path, strictly checked, or nil when
+// there is none.
+func readLocal(path string) ([]byte, error) {
+	local := localPathFor(path)
+	data, err := os.ReadFile(local)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return failure.New("cannot read %s", LocalFile).At(path).WithFix("%v", err)
+		return nil, failure.New("cannot read %s", LocalFile).At(local).WithFix("%v", err)
 	}
-	var local localOverrides
+	var file fileWithSections
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&local); err != nil && !errors.Is(err, io.EOF) {
-		return failure.New("%s", cleanYAMLError(err)).At(path).
-			WithFix("%s can only set extra_workspaces", LocalFile)
+	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
+		return nil, failure.New("%s", cleanYAMLError(err)).At(local).
+			WithFix("%s takes the same keys as lid.yaml, apart from name", LocalFile)
 	}
-	cfg.LocalPath = path
-	if local.ExtraWorkspaces != nil {
-		cfg.ExtraWorkspaces = *local.ExtraWorkspaces
+	if file.Name != "" {
+		return nil, failure.New("%s sets name", LocalFile).At(local).
+			WithFix("the name is the sandbox's, and the work lid saves from it is filed under it; set it in lid.yaml alone")
 	}
-	return nil
+	return data, nil
+}
+
+// localBackend is the backend the local file picks, if it picks one.
+func localBackend(path string) (string, error) {
+	data, err := readLocal(path)
+	if err != nil || data == nil {
+		return "", err
+	}
+	var file struct {
+		Backend string `yaml:"backend"`
+	}
+	if err := yaml.Unmarshal(data, &file); err != nil || file.Backend == "" {
+		return "", nil
+	}
+	if err := ValidateBackend(file.Backend); err != nil {
+		return "", failure.At(err, localPathFor(path))
+	}
+	return file.Backend, nil
+}
+
+// mergedDocument returns the config at path as backend sees it once the local
+// file is laid over it, and the top-level keys the local file set: nil when
+// there is no local file. Each file's own backends section is merged into it
+// first, so the local file can keep one backend's keys apart the same way.
+func mergedDocument(data []byte, path, backend string) (doc *yaml.Node, hasSections bool, local []string, err error) {
+	doc, hasSections, err = effectiveDocument(data, backend)
+	if err != nil {
+		return nil, hasSections, nil, err
+	}
+	localData, err := readLocal(path)
+	if err != nil || localData == nil {
+		return doc, hasSections, nil, err
+	}
+	over, sectioned, err := effectiveDocument(localData, backend)
+	if err != nil {
+		return nil, hasSections, nil, failure.At(err, localPathFor(path))
+	}
+	local = []string{}
+	if over == nil || over.Kind != yaml.MappingNode {
+		return doc, hasSections, local, nil
+	}
+	if !sectioned {
+		over = resolve(over)
+	}
+	for i := 0; i+1 < len(over.Content); i += 2 {
+		if !isNull(over.Content[i+1]) {
+			local = append(local, over.Content[i].Value)
+		}
+	}
+	if doc == nil || doc.Kind != yaml.MappingNode {
+		return over, hasSections, local, nil
+	}
+	if !hasSections {
+		doc = resolve(doc)
+	}
+	overlay(doc, over)
+	return doc, hasSections, local, nil
+}
+
+// overlay lays local over base: maps merge key by key, and anything else the
+// local file sets takes the place of the shared value, lists included, so a
+// local file can drop an entry as well as add one. A null changes nothing.
+func overlay(base, local *yaml.Node) {
+	for i := 0; i+1 < len(local.Content); i += 2 {
+		key, lv := local.Content[i], local.Content[i+1]
+		if isNull(lv) {
+			continue
+		}
+		bi := indexOf(base, key.Value)
+		if bi < 0 {
+			base.Content = append(base.Content, key, lv)
+			continue
+		}
+		if bv := base.Content[bi+1]; bv.Kind == yaml.MappingNode && lv.Kind == yaml.MappingNode {
+			overlay(bv, lv)
+			continue
+		}
+		base.Content[bi+1] = lv
+	}
 }
 
 func projectDirFor(path string) string {
@@ -1122,15 +1207,24 @@ func (c *Config) FileHash() (string, error) {
 	if err != nil {
 		return "", failure.New("cannot read the config to hash it").At(c.Ref()).WithFix("%v", err)
 	}
-	hash := c.mainHash(data)
 	if c.LocalPath == "" {
-		return hash, nil
+		return c.mainHash(data), nil
 	}
-	local, err := os.ReadFile(c.LocalPath)
+	doc, _, _, err := mergedDocument(data, c.Path, c.Backend)
 	if err != nil {
-		return "", failure.New("cannot read %s to hash it", LocalFile).At(c.LocalPath).WithFix("%v", err)
+		return "", err
 	}
-	return hashOf(append([]byte(hash+"\n"), local...)), nil
+	var merged map[string]any
+	if doc != nil {
+		if err := doc.Decode(&merged); err != nil {
+			return "", failure.New("cannot read %s to hash it", LocalFile).At(c.LocalPath).WithFix("%v", err)
+		}
+	}
+	if merged == nil {
+		merged = map[string]any{}
+	}
+	delete(merged, "backend")
+	return hashOf(strippedJSON(merged, data)), nil
 }
 
 func (c *Config) mainHash(data []byte) string {

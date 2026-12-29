@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,9 @@ func labelWidth(rows [][2]string) int {
 
 func configBackendRow(cfg *config.Config) string {
 	if cfg.BackendSource == config.SourceFile {
+		if slices.Contains(cfg.LocalKeys, "backend") {
+			return cfg.Backend + ", from " + config.LocalFile
+		}
 		return cfg.Backend + ", from " + filepath.Base(cfg.Path)
 	}
 	return backendRow(cfg)
@@ -63,6 +67,9 @@ func configRows(cfg *config.Config) [][2]string {
 		{"name", cfg.Name},
 		{"agent", cfg.Agent},
 		{"backend", configBackendRow(cfg)},
+	}
+	if len(cfg.LocalKeys) > 0 {
+		rows = append(rows, [2]string{"local", config.LocalFile + " sets " + strings.Join(cfg.LocalKeys, ", ")})
 	}
 
 	for _, row := range [][2]string{
