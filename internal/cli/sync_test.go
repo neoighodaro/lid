@@ -368,3 +368,19 @@ func TestStartTellsAnAgentInASharedFolderNothingAboutClones(t *testing.T) {
 		t.Errorf("told an agent in a shared folder about a clone:\n%s", prompt)
 	}
 }
+
+func TestTheReviewCommandComparesAgainstTheSnapshotWhenUncommittedWorkIsComing(t *testing.T) {
+	p := backend.Pending{
+		Prefix:      "refs/lid/api/20261229-101500",
+		Branch:      "main",
+		Ref:         "refs/lid/api/20261229-101500/heads/main",
+		Uncommitted: []string{"M lid.yaml"},
+	}
+
+	if got, want := reviewCommand(p, true), "git diff main refs/lid/api/20261229-101500/wip"; got != want {
+		t.Errorf("with uncommitted work the command is %q, which would not show it; want %q", got, want)
+	}
+	if got, want := reviewCommand(p, false), "git diff main refs/lid/api/20261229-101500/heads/main"; got != want {
+		t.Errorf("for commits alone the command is %q, want %q", got, want)
+	}
+}

@@ -190,9 +190,22 @@ func describePending(a *app.App, p backend.Pending, uncommitted bool) {
 		fmt.Fprintln(a.Err, ui.RenderWarning(
 			"this changes files your machine runs or obeys without being asked",
 			"  "+strings.Join(p.Risky, "\n  ")+"\n\nBuild and task files, editor and CI configuration, and lid's own config take effect the next time a tool reads them. Read these before you run anything here.",
-			"'git diff "+p.Branch+" "+p.Ref+" -- <file>' shows what changed in one",
+			"answer no, read the changes with the command below, then rerun",
 		))
+		fmt.Fprintln(a.Err, "  "+reviewCommand(p, uncommitted))
 	}
+}
+
+// reviewCommand is the diff that shows everything a pull would bring. It is
+// printed on a line of its own, outside the box, so it can be copied whole.
+// Uncommitted changes sit in the snapshot on top of the agent's branch, so
+// when they are coming too the snapshot is what to compare against.
+func reviewCommand(p backend.Pending, uncommitted bool) string {
+	against := p.Ref
+	if uncommitted && len(p.Uncommitted) > 0 {
+		against = p.Prefix + "/wip"
+	}
+	return "git diff " + p.Branch + " " + against
 }
 
 // reportPending says, after a copy, that the agent has work the branch checked
