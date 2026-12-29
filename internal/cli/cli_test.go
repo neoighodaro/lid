@@ -1784,6 +1784,10 @@ func TestTheUpdateNoticeStaysQuietWhenNothingIsPending(t *testing.T) {
 }
 
 func TestTheUpdateNoticeNamesBothVersionsAndTheCommandToRun(t *testing.T) {
+	old := updateTarget
+	t.Cleanup(func() { updateTarget = old })
+	updateTarget = func() (string, error) { return "/usr/local/bin/lid", nil }
+
 	var out, errBuf bytes.Buffer
 	a := &app.App{Version: "v1.2.3", PendingUpdate: "v1.3.0", Out: &out, Err: &errBuf}
 
