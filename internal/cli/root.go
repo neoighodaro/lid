@@ -57,6 +57,7 @@ func NewRootCommand(a *app.App) *cobra.Command {
 		newStatusCommand(a),
 		newDoctorCommand(a),
 		newStopCommand(a),
+		newGitCommand(a),
 		newNetworkCommand(a),
 		newHandoffCommand(a),
 		newUpdateCommand(a),

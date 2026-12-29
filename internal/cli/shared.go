@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/neoighodaro/lid/internal/app"
+	"github.com/neoighodaro/lid/internal/backend"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/ui"
 )
@@ -21,13 +22,17 @@ import (
 func sharedFolders(cfg *config.Config) (dirs []string, fix string) {
 	if cfg.Backend == config.BackendNono {
 		dirs = append([]string{cfg.ProjectDir}, cfg.Paths.Allow...)
-		return dirs, "nono always works in the project itself; run on sbx with 'clone: true' to keep the agent out of it"
+		return dirs, "nono always works in the project itself; run on sbx with 'clone: true' under backends.sbx to keep the agent out of it"
 	}
 
 	var fixes []string
 	if !cfg.Clone {
 		dirs = append(dirs, cfg.ProjectDir)
-		fixes = append(fixes, "set 'clone: true' in "+cfg.Ref()+" so the agent works on its own copy and you fetch its commits")
+		where := "in " + cfg.Ref()
+		if cfg.Sectioned {
+			where = "under backends.sbx in " + cfg.Ref()
+		}
+		fixes = append(fixes, "set 'clone: true' "+where+" so the agent works on its own copy and you fetch its commits")
 	}
 	home, _ := os.UserHomeDir()
 	writable := false
@@ -48,24 +53,40 @@ func sharedFolders(cfg *config.Config) (dirs []string, fix string) {
 	return dirs, strings.Join(fixes, ", and ")
 }
 
-// confirmSharedFolders warns, every time, that the agent can write to the
-// host, and says whether to go ahead. It asks only when somebody is there to
-// answer and has not already accepted these same folders for this project.
-func confirmSharedFolders(a *app.App, cfg *config.Config) bool {
+// confirmEntering shows, in one box, everything the user must know before
+// lid puts them in the sandbox, and says whether to go ahead. It asks only
+// about folders the agent can write to, only when somebody is there to answer,
+// and only when they have not accepted these same folders for this project.
+func confirmEntering(a *app.App, b backend.Backend, cfg *config.Config) bool {
+	var warnings []ui.Warning
+
 	dirs, fix := sharedFolders(cfg)
-	if len(dirs) == 0 {
+	if len(dirs) > 0 {
+		title := "the agent can write to this folder on your machine"
+		if len(dirs) > 1 {
+			title = "the agent can write to these folders on your machine"
+		}
+		warnings = append(warnings, ui.Warning{
+			Title: title,
+			Body: "  " + strings.Join(dirs, "\n  ") + "\n\n" +
+				"Anything it leaves there runs as you, outside the sandbox, the next time you use Git there, open it in an editor or run its scripts. In a repository that includes .git/config and .git/hooks. Review what changed before you do.",
+			Fix: fix,
+		})
+	}
+	if workKeeper(b, cfg) != nil {
+		warnings = append(warnings, ui.Warning{
+			Title: "the agent's work lives only in the " + cfg.Name + " sandbox",
+			Body: "Removing the sandbox, with lid or with 'sbx rm', deletes whatever was not copied out. " +
+				"During a session lid copies the agent's branches and uncommitted changes into refs/lid/" + cfg.Name + "/ every " + cfg.CloneSyncInterval().String() + ", and again when it ends.",
+			Fix: "run 'lid git sync' before removing the sandbox yourself",
+		})
+	}
+	if len(warnings) == 0 {
 		return true
 	}
+	fmt.Fprintln(a.Err, ui.RenderWarnings(warnings...))
 
-	title := "the agent can write to this folder on your machine"
-	if len(dirs) > 1 {
-		title = "the agent can write to these folders on your machine"
-	}
-	body := "  " + strings.Join(dirs, "\n  ") + "\n\n" +
-		"Anything it leaves there runs as you, outside the sandbox, the next time you use Git there, open it in an editor or run its scripts. In a repository that includes .git/config and .git/hooks. Review what changed before you do."
-	fmt.Fprintln(a.Err, ui.RenderWarning(title, body, fix))
-
-	if !a.Interactive || sharingAccepted(cfg, dirs) {
+	if len(dirs) == 0 || !a.Interactive || sharingAccepted(cfg, dirs) {
 		return true
 	}
 

@@ -190,3 +190,14 @@ func TestShellWarnsThatTheSandboxSharesTheProject(t *testing.T) {
 		t.Errorf("lid shell opened a shared sandbox without a word:\n%s", res.err)
 	}
 }
+
+func TestTheWarningPointsAtTheSbxSectionWhenTheConfigHasSections(t *testing.T) {
+	dir := sharedSbxProject(t, "name: api\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	res := runSbxStart(t, dir, h, "start")
+
+	if said := unboxed(res.err); !strings.Contains(said, "'clone: true' under backends.sbx in lid.yaml") {
+		t.Errorf("the fix would put clone where the nono section also reads it:\n%s", res.err)
+	}
+}

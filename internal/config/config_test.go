@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neoighodaro/lid/internal/failure"
 )
@@ -1658,5 +1659,73 @@ func TestStarterTemplatesRecommendCloneInTheSbxSection(t *testing.T) {
 		if !strings.Contains(sbx, "Recommended setup") {
 			t.Errorf("the %s starter does not say clone is the recommended setup", backend)
 		}
+	}
+}
+
+func TestCloneSyncIntervalHasADefaultAndBounds(t *testing.T) {
+	load := func(value string) (*Config, error) {
+		dir := t.TempDir()
+		body := "name: api\nclone: true\n"
+		if value != "" {
+			body += "clone_sync_interval: " + value + "\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, "")
+	}
+
+	for value, want := range map[string]time.Duration{"": 30 * time.Second, "10s": 10 * time.Second, "2m": 2 * time.Minute, "30m": 30 * time.Minute} {
+		cfg, err := load(value)
+		if err != nil {
+			t.Errorf("clone_sync_interval %q: %v", value, err)
+			continue
+		}
+		if got := cfg.CloneSyncInterval(); got != want {
+			t.Errorf("clone_sync_interval %q syncs every %s, want %s", value, got, want)
+		}
+	}
+	for _, value := range []string{"9s", "31m", "0", "soon", "-30s"} {
+		if _, err := load(value); err == nil {
+			t.Errorf("clone_sync_interval %q was accepted", value)
+		}
+	}
+}
+
+func TestASharedKeyOnlyOneBackendUsesSaysWhereToMoveIt(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nclone: true\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadFor(dir, "", BackendSbx)
+
+	var f *failure.Error
+	if !errors.As(err, &f) {
+		t.Fatalf("loading a top-level clone beside a nono section = %v, want a failure", err)
+	}
+	if !strings.Contains(f.What, "backends.nono") || !strings.Contains(f.What, "clone") {
+		t.Errorf("the failure does not name the section and key: %s", f.What)
+	}
+	if !strings.Contains(f.Fix, "backends.sbx") || strings.Contains(f.Fix, "switch to the sbx backend") {
+		t.Errorf("the fix sends someone already on sbx to sbx instead of to the section: %s", f.Fix)
+	}
+}
+
+func TestCloneUnderTheSbxSectionLoadsBesideANonoSection(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nbackends:\n  sbx:\n    clone: true\n    clone_sync_interval: 10s\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadFor(dir, "", BackendSbx)
+
+	if err != nil {
+		t.Fatalf("clone under backends.sbx: %v", err)
+	}
+	if !cfg.Clone || cfg.CloneSyncInterval() != 10*time.Second || !cfg.Sectioned {
+		t.Errorf("clone %v, interval %s, sectioned %v; want the sbx section applied", cfg.Clone, cfg.CloneSyncInterval(), cfg.Sectioned)
 	}
 }

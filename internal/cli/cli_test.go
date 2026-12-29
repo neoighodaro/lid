@@ -1092,6 +1092,10 @@ type sbxStartHost struct {
 	herdrID     string
 	stdin       io.Reader
 	interactive bool
+	noSnapshot  bool
+	notAClone   bool
+	hang        chan struct{}
+	noRemote    bool
 	probes      [][]string
 	argv        []string
 
@@ -1168,6 +1172,19 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 		return []byte(h.list), nil
 	case strings.Contains(line, "sbx ls"):
 		return []byte(h.sandbox + "\n"), nil
+	case strings.Contains(line, ".lid-sync-id"):
+		if h.hang != nil {
+			<-h.hang
+		}
+		if h.notAClone {
+			return []byte("not-a-clone\n"), nil
+		}
+		if h.noSnapshot {
+			return []byte("fatal: not a git repository\n"), errors.New("exit status 128")
+		}
+		return []byte("20261229-101500\n"), nil
+	case argv[0] == "git" && h.noRemote:
+		return []byte("fatal: 'sandbox-api' does not appear to be a git repository\n"), errors.New("exit status 128")
 	case strings.Contains(line, ".claude/projects/"):
 		return []byte(h.memory), nil
 	case strings.Contains(line, ".lid-config-hash"):

@@ -107,8 +107,11 @@ func start(cmd *cobra.Command, a *app.App, args []string, opts startOptions) err
 	if opts.rebuild && !confirmMemoryLoss(a, b, cfg) {
 		return nil
 	}
+	if opts.rebuild && !confirmWorkLoss(a, b, cfg) {
+		return nil
+	}
 
-	if !confirmSharedFolders(a, cfg) {
+	if !confirmEntering(a, b, cfg) {
 		return nil
 	}
 

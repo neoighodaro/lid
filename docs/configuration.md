@@ -120,10 +120,23 @@ sbx only, off by default, and the recommended setup: `lid init` suggests it ever
 
 What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
 
-What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits over the `sandbox-<name>` git remote. Files git ignores, like `.env`, are not in the clone. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+
+Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+A clone keeps the agent from writing to your copy, not from reading it: your repository stays readable in the sandbox at `/run/sandbox/source`, ignored files such as `.env` included.
 
 ```yaml
 clone: true
+```
+
+### `clone_sync_interval`
+
+sbx only, with [`clone`](#clone). How often lid copies the clone's work into your repository while a session runs. It defaults to `30s`, and takes any length of time from `10s` to `30m`. A shorter interval loses less when a sandbox is removed mid-session, and a longer one snapshots a large project less often. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+```yaml
+clone: true
+clone_sync_interval: 2m
 ```
 
 ### `extra_workspaces`

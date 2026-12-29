@@ -70,6 +70,7 @@ func configRows(cfg *config.Config) [][2]string {
 		{"template", cfg.Template},
 		{"workspace", cfg.Workspace},
 		{"clone", boolRow(cfg.Clone)},
+		{"clone_sync_interval", cfg.CloneSync},
 		{"resources.cpus", cpusRow(cfg.Resources.CPUs)},
 		{"resources.memory", cfg.Resources.Memory},
 		{"extra_workspaces", strings.Join(cfg.ExtraWorkspaces, ", ")},

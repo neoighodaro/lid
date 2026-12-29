@@ -32,7 +32,7 @@ func newShellCommand(a *app.App) *cobra.Command {
 				return err
 			}
 
-			if !confirmSharedFolders(a, cfg) {
+			if !confirmEntering(a, b, cfg) {
 				return nil
 			}
 
@@ -45,6 +45,9 @@ func newShellCommand(a *app.App) *cobra.Command {
 			}
 
 			if rebuild && !confirmMemoryLoss(a, b, cfg) {
+				return nil
+			}
+			if rebuild && !confirmWorkLoss(a, b, cfg) {
 				return nil
 			}
 

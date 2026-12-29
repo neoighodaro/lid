@@ -121,12 +121,17 @@ backends:
     # instead of sharing the host's copy, so the agent cannot write to your
     # copy of the project, which 'lid start' otherwise warns about. The
     # project keeps the same path, but the agent's edits don't appear live in
-    # your editor: its commits come back over the 'sandbox-<name>' git remote.
-    # Files git ignores, like .env, are not in the clone. It also helps when a
-    # dev server churns files: the shared mount can go stale under load, and
-    # after that nothing in the sandbox can read its own working directory
-    # until the sandbox restarts.
+    # your editor: its commits come back when you run 'lid git pull'. Files
+    # git ignores, like .env, are not in the clone. Removing the sandbox
+    # removes the clone, so lid copies its work into refs/lid/ in your
+    # repository as it goes. It also helps when a dev server churns files:
+    # the shared mount can go stale under load, and after that nothing in the
+    # sandbox can read its own working directory until the sandbox restarts.
     # clone: true
+
+    # How often a clone's work is copied out while a session runs, from 10s to
+    # 30m. Shorter loses less if the sandbox is removed mid-session.
+    # clone_sync_interval: 30s
 
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU
     # and half the host's memory. Changing them takes 'lid start --rebuild'.

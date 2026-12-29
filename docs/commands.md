@@ -39,6 +39,55 @@ Check that lid, its backends and this project are ready to run.
 lid doctor
 ```
 
+## lid git
+
+Move work between a clone sandbox and this repository.
+
+With 'clone: true' the agent works on its own git clone inside the sandbox, so
+its work reaches this repository only when it is brought over. 'sync' keeps a
+safety copy of everything, and 'pull' moves your branch forward to the agent's
+commits once you have looked at them.
+
+```
+lid git
+```
+
+## lid git pull
+
+Move this branch forward to the commits the agent made in a clone sandbox.
+
+This copies the sandbox's work out first, as 'lid git sync' does, then lists the
+commits the branch you are on does not have, names any changed file that runs
+on its own or configures a tool, and asks before fast-forwarding. It never
+merges: a branch with commits of its own is left for you.
+
+--uncommitted also brings what the agent has not committed, as unstaged
+changes. When the sandbox is gone, the last copy lid kept is used.
+
+```
+lid git pull [flags]
+```
+
+```
+      --uncommitted   also bring what the agent has not committed, as unstaged changes
+  -y, --yes           do not ask before moving the branch
+```
+
+## lid git sync
+
+Copy the work in a clone sandbox into this repository.
+
+With 'clone: true' the project lives in the sandbox, and removing the sandbox
+removes the work. This fetches the sandbox's branches, and a snapshot of what
+the agent has not committed, into refs under refs/lid/ in this repository.
+Nothing is checked out and none of your branches move.
+
+'lid start' does the same in the background while a session runs.
+
+```
+lid git sync
+```
+
 ## lid handoff
 
 Run the broker that lets agents in different sandboxes ask each other questions.

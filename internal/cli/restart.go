@@ -54,6 +54,7 @@ func newRestartCommand(a *app.App) *cobra.Command {
 				if files := unretainedMemory(a, b, cfg); len(files) > 0 {
 					warnUnretainedMemory(a, cfg, files)
 				}
+				saveWorkBeforeReplace(a, b, cfg)
 			}
 			if (state.Exists || other != "") && !force && !confirmReplace(a, cfg.Name) {
 				fmt.Fprintln(a.Err, ui.Err.Info.Render("Left the "+cfg.Name+" sandbox where it was"))
