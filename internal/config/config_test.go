@@ -1638,3 +1638,25 @@ func TestLidLocalYamlWithoutExtraWorkspacesKeepsTheConfigs(t *testing.T) {
 		t.Errorf("ExtraWorkspaces = %v, want lid.yaml's kept", cfg.ExtraWorkspaces)
 	}
 }
+
+func TestStarterTemplatesRecommendCloneInTheSbxSection(t *testing.T) {
+	for _, backend := range Backends {
+		body, err := Starter(StarterOptions{Name: "probe", Backend: backend})
+		if err != nil {
+			t.Fatalf("Starter(%s): %v", backend, err)
+		}
+		_, sbx, found := strings.Cut(body, "\n  sbx:\n")
+		if !found {
+			t.Fatalf("the %s starter has no sbx section", backend)
+		}
+		if rest, _, more := strings.Cut(sbx, "\n  nono:\n"); more {
+			sbx = rest
+		}
+		if !strings.Contains(sbx, "    # clone: true\n") {
+			t.Errorf("the %s starter does not offer clone under backends.sbx", backend)
+		}
+		if !strings.Contains(sbx, "Recommended setup") {
+			t.Errorf("the %s starter does not say clone is the recommended setup", backend)
+		}
+	}
+}

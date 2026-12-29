@@ -116,9 +116,11 @@ workspace: /workspace
 
 ### `clone`
 
-sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+sbx only, off by default, and the recommended setup: `lid init` suggests it every time it writes a config. Work on a git clone on the sandbox's own disk instead of the host's shared copy.
 
-A clone also keeps the agent from writing to your copy of the project, so `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared).
+What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
+
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits over the `sandbox-<name>` git remote. Files git ignores, like `.env`, are not in the clone. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
 ```yaml
 clone: true

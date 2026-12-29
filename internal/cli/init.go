@@ -95,8 +95,27 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 	}
 
 	fmt.Fprintln(a.Out, ui.Success.Render("Created "+path))
+	for _, line := range cloneSuggestion(backend, path) {
+		fmt.Fprintln(a.Out, ui.Info.Render(line))
+	}
 	fmt.Fprintln(a.Out, ui.Info.Render("Edit it, then run 'lid start' to create your sandbox."))
 	return nil
+}
+
+func cloneSuggestion(backend, path string) []string {
+	cost := "The cost: its edits don't show up live in your editor, and its work comes back as commits you fetch."
+	if backend == config.BackendNono {
+		return []string{
+			"nono always works in the project itself, so the agent can write to your copy of it.",
+			"To keep it out, run 'lid start sbx' with 'clone: true' under backends.sbx in " + path + ".",
+			cost,
+		}
+	}
+	return []string{
+		"Recommended: set 'clone: true' under backends.sbx in " + path + ".",
+		"The agent then works on its own git clone and cannot write to your copy of the project.",
+		cost,
+	}
 }
 
 func initRuntimes(backend string, entries []string) ([]config.RuntimePin, error) {
