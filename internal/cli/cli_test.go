@@ -1094,10 +1094,15 @@ type sbxStartHost struct {
 	interactive bool
 	noSnapshot  bool
 	notAClone   bool
-	hang        chan struct{}
-	noRemote    bool
-	probes      [][]string
-	argv        []string
+	// holdsProject says the sandbox that exists keeps the project on its own
+	// disk; secrets is what 'sbx secret ls' prints, and mcp what 'sbx mcp ls'.
+	holdsProject bool
+	secrets      map[string]string
+	mcp          string
+	hang         chan struct{}
+	noRemote     bool
+	probes       [][]string
+	argv         []string
 
 	mu       sync.Mutex
 	onAttach func(argv []string) error
@@ -1168,6 +1173,20 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 		return []byte("nono 0.74.0\n"), nil
 	case line == "sbx version":
 		return []byte("sbx version v0.54.0 4bec4a5\n"), nil
+	case strings.HasSuffix(line, "[ -d /run/sandbox/source ]"):
+		if !h.holdsProject {
+			return nil, errors.New("exit status 1")
+		}
+		return nil, nil
+	case strings.Contains(line, "sbx secret ls"):
+		for scope, out := range h.secrets {
+			if strings.Contains(line, scope) {
+				return []byte(out), nil
+			}
+		}
+		return nil, nil
+	case strings.Contains(line, "sbx mcp ls"):
+		return []byte(h.mcp), nil
 	case strings.Contains(line, "sbx ls --json"):
 		return []byte(h.list), nil
 	case strings.Contains(line, "sbx ls"):

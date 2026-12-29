@@ -14,6 +14,9 @@ import (
 // replacing the sandbox throws the memory away with it.
 type MemoryKeeper interface {
 	UnretainedMemory(h Host, cfg *config.Config) ([]string, error)
+	// HoldsProject reports whether the sandbox that exists now keeps the
+	// project on its own disk, where memory retained into it goes too.
+	HoldsProject(h Host, cfg *config.Config) bool
 }
 
 var claudeSlugChars = regexp.MustCompile(`[^A-Za-z0-9]`)

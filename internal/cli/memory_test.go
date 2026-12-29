@@ -86,14 +86,26 @@ func TestRestartForceStillSaysWhichMemoryIsLost(t *testing.T) {
 	}
 }
 
-func TestCloneModeSaysMemoryCannotBeRetained(t *testing.T) {
+func TestACloneSaysRetainingMemoryWouldNotSaveIt(t *testing.T) {
+	dir, h := memoryHost(t, "n\n")
+	h.holdsProject = true
+	write(t, dir, "lid.yaml", "name: api\nclone: true\n")
+
+	res := runSbxStart(t, dir, h, "start", "--rebuild")
+
+	if !strings.Contains(res.err, "would not save them") || strings.Contains(res.err, "/lid:memory-retain") {
+		t.Errorf("a clone points at a retain that cannot work:\n%s", res.err)
+	}
+}
+
+func TestASharedSandboxBecomingACloneCanStillRetainItsMemory(t *testing.T) {
 	dir, h := memoryHost(t, "n\n")
 	write(t, dir, "lid.yaml", "name: api\nclone: true\n")
 
 	res := runSbxStart(t, dir, h, "start", "--rebuild")
 
-	if !strings.Contains(res.err, "cannot be retained") {
-		t.Errorf("clone mode points at a retain that cannot work:\n%s", res.err)
+	if !strings.Contains(res.err, "/lid:memory-retain") || strings.Contains(res.err, "would not save them") {
+		t.Errorf("the sandbox being replaced still shares the folder, so retaining works:\n%s", res.err)
 	}
 }
 

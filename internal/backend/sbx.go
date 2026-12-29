@@ -185,7 +185,7 @@ func sbxRemoteControlWarnings(h Host, cfg *config.Config) []string {
 }
 
 func sbxWithRegisteredMCP(h Host, cfg *config.Config) (*config.Config, []string, error) {
-	if len(cfg.MCP) == 0 {
+	if len(cfg.MCP) == 0 && len(cfg.MCPServers) == 0 {
 		return cfg, nil, nil
 	}
 	out, err := h.output([]string{"sbx", "mcp", "ls", "--quiet"})
@@ -207,6 +207,11 @@ func sbxWithRegisteredMCP(h Host, cfg *config.Config) (*config.Config, []string,
 		}
 		warnings = append(warnings, fmt.Sprintf("skipping MCP server %s: it is not registered with sbx; register it with 'sbx mcp add', then rebuild", name))
 	}
+	own, err := sbxRegisterServers(h, cfg, registered)
+	if err != nil {
+		return nil, nil, err
+	}
+	create.MCP = append(create.MCP, own...)
 	return &create, warnings, nil
 }
 
@@ -403,6 +408,10 @@ func sbxSteps(cfg *config.Config) [][]string {
 
 	if allow := sbxNetworkAllow(cfg); len(allow) > 0 {
 		steps = append(steps, []string{"sbx", "policy", "allow", "network", "--sandbox", cfg.Name, strings.Join(allow, ",")})
+	}
+
+	if cfg.Clone && len(cfg.CloneFiles) > 0 {
+		steps = append(steps, sbxSelfArgv(cfg, sbxCloneFilesScript(cfg)))
 	}
 
 	if cfg.Workspace != "" {

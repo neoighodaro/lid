@@ -30,7 +30,20 @@ The same goes for every other host folder the agent can write to: an [`extra_wor
 
 To close it on sbx, set [`clone: true`](configuration.md#clone) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits, which bring no hooks or config with them. [`lid git pull`](#bringing-the-agents-work-into-your-branch) moves your branch forward to them once you have looked. nono always works in the project itself, so it has no equivalent.
 
-A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. Keep secrets the agent shouldn't see out of the project folder.
+A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. [`clone_files`](configuration.md#clone_files) copies the ones the project needs into the clone. Keep secrets the agent shouldn't see out of the project folder.
+
+## Credentials the agent can use
+
+A token for GitHub or GitLab that can write lets the agent push, merge and tag in your name. That holds in a clone too, and it goes around any approval step you have put in front of the agent, such as an MCP server that asks you before it pushes.
+
+`lid start`, `lid resume` and `lid shell` add a warning to the same box when they find one:
+
+- a variable in [`env`](configuration.md#env) or [`env_file`](configuration.md#env_file) whose name looks like a Git host's token, such as `GITLAB_TOKEN`, `GH_TOKEN` or `GITHUB_PAT`
+- on sbx, a `github` secret that sbx holds for every sandbox or for this one. The token never enters the sandbox, but sbx signs the agent's requests to GitHub with it, which comes to the same thing
+
+The warning is a hint, not a check. lid sees names, not what a token is allowed to do, so it warns about a read-only token too. It says nothing about a token under a name it doesn't recognise, one a script fetches, or one already inside the sandbox. No warning does not mean the agent has no token.
+
+To be safe, give the sandbox a read-only token, or none, and set a write token only for the moment you need it. `sbx secret rm` removes one sbx holds.
 
 ## Inside the sandbox
 
@@ -123,7 +136,7 @@ With the Claude agent, every image lid builds includes a `lid` plugin with two s
 - When a session starts and `.config/lid/memory/` holds memory, a hook tells the agent to ask you straight away whether to restore it.
 - Before `lid start --rebuild` or `lid shell --rebuild` replaces a sandbox, lid checks for memory that no retained copy matches. If it finds any, lid asks before going ahead. `lid restart` puts the same warning in its own question, and `lid restart --force` prints the warning and then goes ahead.
 
-With `clone: true` the project lives in the sandbox too, so memory cannot be retained there. A custom `template` gets neither the plugin nor the helper.
+A sandbox created with `clone: true` keeps the project on its own disk, so memory retained there goes with it, and lid says so in place of pointing at `/lid:memory-retain`. A sandbox that still shares the folder can retain its memory before a rebuild turns it into a clone. A custom `template` gets neither the plugin nor the helper.
 
 ## nono
 

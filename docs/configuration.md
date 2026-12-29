@@ -120,7 +120,7 @@ sbx only, off by default, and the recommended setup: `lid init` suggests it ever
 
 What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
 
-What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone_files`](#clone_files) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
 Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
 
@@ -137,6 +137,21 @@ sbx only, with [`clone`](#clone). How often lid copies the clone's work into you
 ```yaml
 clone: true
 clone_sync_interval: 2m
+```
+
+### `clone_files`
+
+sbx only, with [`clone`](#clone). Files and folders to copy into the clone when the sandbox is created, for what git ignores and the project still needs, such as `.env`. Write each one relative to the project. Nothing outside the project or inside `.git` is accepted.
+
+They are copied once, before [`scripts.on_create`](#scriptson_create) runs, so an install step can read them. A file that isn't in the project is skipped with a note. Later changes on your machine reach the sandbox only on `lid start --rebuild`, and the agent's changes to its copies stay in the sandbox: `lid git pull` brings back commits and tracked files, not ignored ones.
+
+The agent could already read these files at `/run/sandbox/source`, so listing one here gives it nothing new. It only puts the file where the project's tools look for it.
+
+```yaml
+clone: true
+clone_files:
+  - .env
+  - storage/oauth-private.key
 ```
 
 ### `extra_workspaces`
@@ -373,6 +388,23 @@ sbx only, and ignored on nono. Host MCP servers the agent may use, named as they
 mcp:
   - my-server
 ```
+
+### `mcp_servers.name`, `mcp_servers.command`, `mcp_servers.args`
+
+sbx only, and ignored on nono. MCP servers lid registers with sbx for this sandbox alone, so you don't have to run `sbx mcp add` yourself, and so a server can be told which sandbox is calling it. Each entry has a `name`, the `command` to run and its `args`. `{sandbox}` in an argument becomes the sandbox's name. That name comes from lid on your machine, not from the agent, so the server can trust it.
+
+```yaml
+mcp_servers:
+  - name: gaia
+    command: gaia
+    args: [mcp, --confirm-on-host, --sandbox, "{sandbox}"]
+```
+
+When the sandbox is created, lid registers each server as `lid-<sandbox>-<name>`, starting in the project folder, and gives it to the agent beside the servers in [`mcp`](#mcp). A rebuild registers it again, so an edited command takes effect then. Two sandboxes get two registrations, even with the same config. Removing a sandbox leaves its registration behind; remove it with `sbx mcp rm lid-<sandbox>-<name>`.
+
+The command runs on your machine, outside the sandbox, with everything you can reach. The config that names it lives in the project, where an agent sharing the folder could edit it. So lid shows you the commands and asks before it registers them, and asks again whenever they change. The answer is kept in lid's cache directory, where the agent can't write it. Without a terminal, lid refuses commands nobody has approved.
+
+sbx takes the arguments as a comma-separated list, so an argument can't be empty or contain a comma.
 
 ### `supports_remote_control`
 

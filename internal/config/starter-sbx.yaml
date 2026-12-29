@@ -133,6 +133,11 @@ backends:
     # 30m. Shorter loses less if the sandbox is removed mid-session.
     # clone_sync_interval: 30s
 
+    # Files git ignores that the project still needs, copied into the clone
+    # when the sandbox is created. Only used with 'clone: true'.
+    # clone_files:
+    #   - .env
+
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU
     # and half the host's memory. Changing them takes 'lid start --rebuild'.
     # resources:
@@ -176,6 +181,14 @@ backends:
     # server registered on your host, and local ones run outside the sandbox.
     mcp:
       # - gaia-my-project
+
+    # MCP servers lid registers with sbx for this sandbox alone. {sandbox}
+    # becomes the sandbox's name. The command runs on your machine, outside
+    # the sandbox, so lid asks before registering one it has not shown you.
+    mcp_servers:
+      # - name: my-server
+      #   command: my-server
+      #   args: [mcp, --sandbox, "{sandbox}"]
 
     # Instructions injected into the agent's memory file.
     # memory: |

@@ -71,6 +71,7 @@ func configRows(cfg *config.Config) [][2]string {
 		{"workspace", cfg.Workspace},
 		{"clone", boolRow(cfg.Clone)},
 		{"clone_sync_interval", cfg.CloneSync},
+		{"clone_files", strings.Join(cfg.CloneFiles, ", ")},
 		{"resources.cpus", cpusRow(cfg.Resources.CPUs)},
 		{"resources.memory", cfg.Resources.Memory},
 		{"extra_workspaces", strings.Join(cfg.ExtraWorkspaces, ", ")},
@@ -95,6 +96,7 @@ func configRows(cfg *config.Config) [][2]string {
 		{"supports_remote_control", boolRow(cfg.RemoteControl)},
 		{"bridges", joinBridges(cfg.Bridges)},
 		{"mcp", strings.Join(cfg.MCP, ", ")},
+		{"mcp_servers", joinMCPServers(cfg.MCPServers)},
 		{"shell.directory", cfg.Shell.Directory},
 		{"shell.aliases", joinKeys(cfg.Shell.Aliases)},
 		{"claude.theme", cfg.Claude.Theme},
@@ -157,6 +159,14 @@ func joinBridges(bridges []config.Bridge) string {
 			part += " as " + b.Env
 		}
 		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func joinMCPServers(servers []config.MCPServer) string {
+	parts := make([]string, 0, len(servers))
+	for _, server := range servers {
+		parts = append(parts, server.Name+": "+strings.Join(append([]string{server.Command}, server.Args...), " "))
 	}
 	return strings.Join(parts, ", ")
 }

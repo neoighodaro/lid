@@ -1729,3 +1729,53 @@ func TestCloneUnderTheSbxSectionLoadsBesideANonoSection(t *testing.T) {
 		t.Errorf("clone %v, interval %s, sectioned %v; want the sbx section applied", cfg.Clone, cfg.CloneSyncInterval(), cfg.Sectioned)
 	}
 }
+
+func TestCloneFilesStayInsideTheProject(t *testing.T) {
+	for _, file := range []string{".env", "storage/keys/oauth.pem", "./.env.local"} {
+		if cfg := loadBody(t, "name: api\nclone: true\nclone_files:\n  - "+file+"\n"); len(cfg.CloneFiles) != 1 {
+			t.Errorf("clone_files %q was dropped", file)
+		}
+	}
+	for _, file := range []string{"/etc/passwd", "../other/.env", "a/../../.env", "~/.ssh/id_ed25519", ".git/config", ".git", "\"\""} {
+		if err := loadBodyErr(t, "name: api\nclone: true\nclone_files:\n  - "+file+"\n"); err == nil {
+			t.Errorf("clone_files %q was accepted", file)
+		}
+	}
+}
+
+func TestNonoCannotUseCloneFiles(t *testing.T) {
+	err := loadBodyErr(t, "name: api\nbackend: nono\nclone_files:\n  - .env\n")
+
+	if err == nil || !strings.Contains(err.Error(), "clone_files") {
+		t.Errorf("err = %v, want nono to refuse clone_files", err)
+	}
+}
+
+func TestMCPServersNameACommandSbxCanTake(t *testing.T) {
+	cfg := loadBody(t, "name: api\nbackends:\n  sbx:\n    mcp_servers:\n      - name: gaia\n        command: gaia\n        args: [mcp, --sandbox, \"{sandbox}\"]\n")
+
+	if len(cfg.MCPServers) != 1 {
+		t.Fatalf("servers = %v, want the one under backends.sbx", cfg.MCPServers)
+	}
+	server := cfg.MCPServers[0]
+	if got := server.RegisteredName(cfg.Name); got != "lid-api-gaia" {
+		t.Errorf("registered as %q, want lid-api-gaia", got)
+	}
+	if got := strings.Join(server.ResolvedArgs(cfg.Name), " "); got != "mcp --sandbox api" {
+		t.Errorf("args = %q, want the sandbox's name filled in", got)
+	}
+
+	for why, body := range map[string]string{
+		"no command":      "  - name: gaia\n",
+		"no name":         "  - command: gaia\n",
+		"a name with a ,": "  - name: \"a,b\"\n    command: gaia\n",
+		"an arg with a ,": "  - name: gaia\n    command: gaia\n    args: [\"a,b\"]\n",
+		"an empty arg":    "  - name: gaia\n    command: gaia\n    args: [\"\"]\n",
+		"an escape code":  "  - name: gaia\n    command: gaia\n    args: [\"\\e[2Ksafe\"]\n",
+		"a name twice":    "  - name: gaia\n    command: gaia\n  - name: gaia\n    command: other\n",
+	} {
+		if err := loadBodyErr(t, "name: api\nmcp_servers:\n"+body); err == nil {
+			t.Errorf("mcp_servers with %s was accepted", why)
+		}
+	}
+}

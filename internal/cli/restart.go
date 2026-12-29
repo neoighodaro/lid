@@ -52,7 +52,7 @@ func newRestartCommand(a *app.App) *cobra.Command {
 			}
 			if state.Exists {
 				if files := unretainedMemory(a, b, cfg); len(files) > 0 {
-					warnUnretainedMemory(a, cfg, files)
+					warnUnretainedMemory(a, b, cfg, files)
 				}
 				saveWorkBeforeReplace(a, b, cfg)
 			}

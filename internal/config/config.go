@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/neoighodaro/lid/internal/envfile"
 	"github.com/neoighodaro/lid/internal/failure"
@@ -200,6 +201,57 @@ type Bridge struct {
 	Env      string `yaml:"env"`
 }
 
+// MCPServer is a command lid registers with sbx as an MCP server for this
+// sandbox alone. It runs on the host, outside the sandbox, so the server can
+// be told which sandbox is calling by lid rather than by the agent.
+type MCPServer struct {
+	Name    string   `yaml:"name"`
+	Command string   `yaml:"command"`
+	Args    []string `yaml:"args"`
+}
+
+// SandboxPlaceholder in an MCP server's args stands for the sandbox's name.
+const SandboxPlaceholder = "{sandbox}"
+
+// RegisteredName is the name the server goes by in sbx, which is one list for
+// the whole machine: the sandbox's name keeps two projects' servers apart.
+func (m MCPServer) RegisteredName(sandbox string) string {
+	return "lid-" + sandbox + "-" + m.Name
+}
+
+// ResolvedArgs returns the args with the placeholder filled in.
+func (m MCPServer) ResolvedArgs(sandbox string) []string {
+	args := make([]string, len(m.Args))
+	for i, arg := range m.Args {
+		args[i] = strings.ReplaceAll(arg, SandboxPlaceholder, sandbox)
+	}
+	return args
+}
+
+func (m MCPServer) validate() error {
+	if !nameRe.MatchString(m.Name) {
+		return failure.New("mcp_servers name %q is not a server name", m.Name).
+			WithFix("use lowercase letters, digits and dashes")
+	}
+	if strings.TrimSpace(m.Command) == "" {
+		return failure.New("mcp_servers entry %s has no command", m.Name).
+			WithFix("name the program that serves it, as you would run it on your machine")
+	}
+	for _, text := range append([]string{m.Command}, m.Args...) {
+		if strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return failure.New("mcp_servers entry %s holds a character that cannot be shown: %q", m.Name, text).
+				WithFix("write the command and its arguments in plain text")
+		}
+	}
+	for _, arg := range m.Args {
+		if arg == "" || strings.Contains(arg, ",") {
+			return failure.New("mcp_servers entry %s has an argument sbx cannot take: %q", m.Name, arg).
+				WithFix("sbx reads arguments as a comma-separated list, so none may be empty or hold a comma")
+		}
+	}
+	return nil
+}
+
 // Resources sizes an sbx sandbox. Both are fixed when the sandbox is created,
 // and zero values leave sbx to its own defaults.
 type Resources struct {
@@ -280,6 +332,7 @@ type Config struct {
 	Workspace       string            `yaml:"workspace"`
 	Clone           bool              `yaml:"clone"`
 	CloneSync       string            `yaml:"clone_sync_interval"`
+	CloneFiles      []string          `yaml:"clone_files"`
 	Packages        []string          `yaml:"packages"`
 	Runtimes        map[string]Scalar `yaml:"runtimes"`
 	Ports           []Scalar          `yaml:"ports"`
@@ -301,6 +354,7 @@ type Config struct {
 	RemoteControl   bool              `yaml:"supports_remote_control"`
 	Bridges         []Bridge          `yaml:"bridges"`
 	MCP             []string          `yaml:"mcp"`
+	MCPServers      []MCPServer       `yaml:"mcp_servers"`
 	Resources       Resources         `yaml:"resources"`
 	ExtraWorkspaces []string          `yaml:"extra_workspaces"`
 
@@ -670,6 +724,24 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	seen := map[string]bool{}
+	for _, server := range c.MCPServers {
+		if err := server.validate(); err != nil {
+			return err
+		}
+		if seen[server.Name] {
+			return failure.New("mcp_servers names %s twice", server.Name).
+				WithFix("give each server its own name")
+		}
+		seen[server.Name] = true
+	}
+
+	for _, file := range c.CloneFiles {
+		if err := validateCloneFile(file); err != nil {
+			return err
+		}
+	}
+
 	if err := c.Resources.validate(); err != nil {
 		return err
 	}
@@ -700,6 +772,24 @@ func (r Resources) validate() error {
 	if err != nil || (strings.EqualFold(m[2], "m") && n < 512) {
 		return failure.New("resources.memory %q is below 512m", r.Memory).
 			WithFix("sbx needs at least 512m")
+	}
+	return nil
+}
+
+// validateCloneFile keeps a copied file inside the project, and out of the
+// repository's own data: a clone has a .git of its own.
+func validateCloneFile(file string) error {
+	clean := filepath.ToSlash(filepath.Clean(file))
+	switch {
+	case strings.TrimSpace(file) == "" || clean == ".":
+		return failure.New("a clone_files entry is empty").
+			WithFix("remove it, or name a file in the project")
+	case filepath.IsAbs(file) || strings.HasPrefix(file, "~"), clean == "..", strings.HasPrefix(clean, "../"):
+		return failure.New("clone_files entry %q is outside the project", file).
+			WithFix("write it relative to the project, like .env")
+	case clean == ".git" || strings.HasPrefix(clean, ".git/"):
+		return failure.New("clone_files entry %q is inside .git", file).
+			WithFix("the clone has a .git of its own; name files git ignores instead")
 	}
 	return nil
 }
@@ -750,6 +840,7 @@ func (c *Config) backendExclusion() (field, why, owner string) {
 		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
 		{"clone", c.Clone, "a nono session works in the project itself, so there is nothing to clone into"},
 		{"clone_sync_interval", c.CloneSync != "", "a nono session works in the project itself, so there is no clone to copy out"},
+		{"clone_files", len(c.CloneFiles) > 0, "a nono session works in the project itself, so those files are already there"},
 		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
 		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
 	}, BackendSbx
