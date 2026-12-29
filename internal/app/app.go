@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/neoighodaro/lid/internal/backend"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
@@ -26,6 +27,9 @@ type App struct {
 	In  io.Reader
 	Out io.Writer
 	Err io.Writer
+
+	// Interactive says somebody is at In to answer a question.
+	Interactive bool
 
 	Cwd        string
 	ConfigPath string
@@ -61,9 +65,12 @@ func New(version, commit, date string) (*App, error) {
 		In:      os.Stdin,
 		Out:     os.Stdout,
 		Err:     os.Stderr,
-		Cwd:     cwd,
-		Zellij:  zellij.New(),
-		Herdr:   herdr.New(),
+
+		Interactive: term.IsTerminal(os.Stdin.Fd()),
+
+		Cwd:    cwd,
+		Zellij: zellij.New(),
+		Herdr:  herdr.New(),
 	}, nil
 }
 

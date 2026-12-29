@@ -20,6 +20,16 @@ Use **nono** when you want the agent to use the tools already on your machine wi
 
 `lid init nono` writes a nono starter config. Every starter has a `backends:` section for both backends, so to try a project on the other backend without editing the config, run `lid start nono` or `lid start sbx`. lid remembers that choice for the project until `lid stop`. Keys that only one backend uses go under [`backends:`](configuration.md#backends).
 
+## The project folder is shared
+
+Unless you set it up otherwise, the agent can write to the project folder on your machine, and that includes `.git/`. Anything it leaves there runs as you, outside the sandbox, the next time you use Git in the folder, open it in an editor or run its scripts. A `.git/config` entry or a hook is enough, and a shell prompt that shows the branch runs Git for you. The sandbox itself is not broken by this, but your machine ends up running what the agent wrote.
+
+The same goes for every other host folder the agent can write to: an [`extra_workspaces`](configuration.md#extra_workspaces) entry ending in `:rw` on sbx, and each [`paths.allow`](configuration.md#pathsallow) grant on nono.
+
+`lid start`, `lid resume` and `lid shell` print a boxed warning that lists those folders, every time there are any. The first time, in a terminal, lid also asks whether to continue. It remembers a yes for that project and that list of folders, so it asks again only when the list changes. The answer is kept in lid's cache directory on your machine, where the agent can't write it. Without a terminal, lid warns and carries on.
+
+To close it on sbx, set [`clone: true`](configuration.md#clone) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits you fetch, which bring no hooks or config with them. nono always works in the project itself, so it has no equivalent.
+
 ## Inside the sandbox
 
 Both backends set these variables for the agent, so scripts and tools can tell they are sandboxed:

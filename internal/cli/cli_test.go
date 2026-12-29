@@ -1083,16 +1083,17 @@ func TestInitNamesTheUnknownBackendRatherThanAFlagItRejects(t *testing.T) {
 // sandbox already created, so a start test can exercise what lid does to a
 // sandbox somebody may already be working in.
 type sbxStartHost struct {
-	sandbox  string
-	list     string
-	hash     string
-	settings string
-	memory   string
-	paneID   string
-	herdrID  string
-	stdin    io.Reader
-	probes   [][]string
-	argv     []string
+	sandbox     string
+	list        string
+	hash        string
+	settings    string
+	memory      string
+	paneID      string
+	herdrID     string
+	stdin       io.Reader
+	interactive bool
+	probes      [][]string
+	argv        []string
 
 	mu       sync.Mutex
 	onAttach func(argv []string) error
@@ -1232,11 +1233,14 @@ func runSbxStartErr(t *testing.T, cwd string, h *sbxStartHost, args ...string) (
 		Out:     &out,
 		Err:     &errBuf,
 		Cwd:     cwd,
-		Exec:    h.exec,
-		Host:    backend.Host{LookPath: h.lookPath, Output: h.output, Exec: h.exec},
-		Attach:  h.attach,
-		Zellij:  zellij.Session{PaneID: h.paneID, Run: h.zellij},
-		Herdr:   herdr.Session{TerminalID: h.herdrID, Run: h.herdr},
+
+		Interactive: h.interactive,
+
+		Exec:   h.exec,
+		Host:   backend.Host{LookPath: h.lookPath, Output: h.output, Exec: h.exec},
+		Attach: h.attach,
+		Zellij: zellij.Session{PaneID: h.paneID, Run: h.zellij},
+		Herdr:  herdr.Session{TerminalID: h.herdrID, Run: h.herdr},
 	}
 	if h.noAttach {
 		a.Attach = nil

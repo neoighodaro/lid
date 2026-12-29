@@ -108,6 +108,10 @@ func start(cmd *cobra.Command, a *app.App, args []string, opts startOptions) err
 		return nil
 	}
 
+	if !confirmSharedFolders(a, cfg) {
+		return nil
+	}
+
 	nameTab(a, cfg)
 
 	return runAgent(cmd, a, b, cfg, backend.Options{Rebuild: opts.rebuild}, agentArgs)

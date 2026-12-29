@@ -122,7 +122,8 @@ backends:
     # come back over the 'sandbox-<name>' git remote rather than appearing in
     # your editor. Worth it when a dev server churns files: the shared mount
     # can go stale under load, and after that nothing in the sandbox can read
-    # its own working directory until the sandbox restarts.
+    # its own working directory until the sandbox restarts. It also keeps the
+    # agent from writing to your copy, which 'lid start' otherwise warns about.
     # clone: true
 
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU

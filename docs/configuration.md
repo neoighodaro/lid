@@ -118,6 +118,8 @@ workspace: /workspace
 
 sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
+A clone also keeps the agent from writing to your copy of the project, so `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared).
+
 ```yaml
 clone: true
 ```
@@ -133,6 +135,8 @@ extra_workspaces:
 ```
 
 A directory that does not exist on this machine is skipped with a warning rather than failing the start, so a shared `lid.yaml` can name a directory only some people have.
+
+A `:rw` mount lets the agent leave files your machine may later run, so lid warns about each one when it starts. See [the project folder is shared](backends.md#the-project-folder-is-shared).
 
 To override the mounts on your own machine, put `extra_workspaces` in a `lid.local.yaml` beside `lid.yaml`. When it sets `extra_workspaces`, that list is used instead of the one in `lid.yaml`; without the key, or without the file, `lid.yaml`'s list applies as it is. `extra_workspaces` is the only key it takes. `lid init` gitignores it at the project root and in `.config/lid/`, and changing it takes `lid start --rebuild`.
 
@@ -170,7 +174,7 @@ Single files the agent may read.
 
 ### `paths.allow`
 
-Directories the agent may also write to.
+Directories the agent may also write to. lid lists them in the [shared folder warning](backends.md#the-project-folder-is-shared) when it starts.
 
 ### `paths.deny`
 
