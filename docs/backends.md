@@ -28,9 +28,9 @@ The same goes for every other host folder the agent can write to: an [`extra_wor
 
 `lid start`, `lid resume` and `lid shell` print a boxed warning that lists those folders, every time there are any. The first time, in a terminal, lid also asks whether to continue. It remembers a yes for that project and that list of folders, so it asks again only when the list changes. The answer is kept in lid's cache directory on your machine, where the agent can't write it. Without a terminal, lid warns and carries on.
 
-To close it on sbx, set [`clone: true`](configuration.md#clone) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits, which bring no hooks or config with them. [`lid git pull`](#bringing-the-agents-work-into-your-branch) moves your branch forward to them once you have looked. nono always works in the project itself, so it has no equivalent.
+To close it on sbx, set [`clone: true`](configuration.md#clone-cloneenabled) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits, which bring no hooks or config with them. [`lid git pull`](#bringing-the-agents-work-into-your-branch) moves your branch forward to them once you have looked. nono always works in the project itself, so it has no equivalent.
 
-A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. [`clone_files`](configuration.md#clone_files) copies the ones the project needs into the clone. Keep secrets the agent shouldn't see out of the project folder.
+A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. [`clone.include`](configuration.md#cloneinclude) copies the ones the project needs into the clone. Keep secrets the agent shouldn't see out of the project folder.
 
 ## Credentials the agent can use
 
@@ -71,9 +71,9 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 
 ### Keeping a clone's work safe
 
-With [`clone: true`](configuration.md#clone) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:
+With [`clone: true`](configuration.md#clone-cloneenabled) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:
 
-- While a session started by `lid start` or `lid resume` runs, lid copies the work out every 30 seconds, and once more when the session ends. [`clone_sync_interval`](configuration.md#clone_sync_interval) changes how often, between `10s` and `30m`.
+- While a session started by `lid start` or `lid resume` runs, lid copies the work out every 30 seconds, and once more when the session ends. [`clone.sync_interval`](configuration.md#clonesync_interval) changes how often, between `10s` and `30m`.
 - `lid git sync` does it on demand.
 - `lid start --rebuild`, `lid shell --rebuild` and `lid restart` do it before they replace the sandbox. If it fails, `--rebuild` asks before going ahead, and `lid restart` says so before its own question.
 

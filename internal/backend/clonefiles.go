@@ -15,16 +15,16 @@ const sbxSource = "/run/sandbox/source"
 // from the host. A missing file is said and skipped: a project without a .env
 // is no reason to refuse the sandbox.
 func sbxCloneFilesScript(cfg *config.Config) string {
-	quoted := make([]string, len(cfg.CloneFiles))
-	for i, file := range cfg.CloneFiles {
+	quoted := make([]string, len(cfg.Clone.Include))
+	for i, file := range cfg.Clone.Include {
 		quoted[i] = shellQuote(file)
 	}
 	return fmt.Sprintf(`src=%s
 dst=%s
-[ -d "$src" ] || { echo "clone_files: the sandbox has no copy of your repository at $src" >&2; exit 1; }
+[ -d "$src" ] || { echo "clone.include: the sandbox has no copy of your repository at $src" >&2; exit 1; }
 for f in %s; do
   if [ ! -e "$src/$f" ] && [ ! -L "$src/$f" ]; then
-    echo "clone_files: $f is not in the project, so the clone starts without it" >&2
+    echo "clone.include: $f is not in the project, so the clone starts without it" >&2
     continue
   fi
   mkdir -p "$(dirname "$dst/$f")" || exit 1

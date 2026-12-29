@@ -81,10 +81,11 @@ var (
 )
 
 var (
-	nameRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-	hostnameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$`)
-	portRe     = regexp.MustCompile(`^(?:(\d+):)?(\d+)(?:/(tcp|tcp4|tcp6|udp|udp4|udp6))?$`)
-	memoryRe   = regexp.MustCompile(`^(?i)([1-9][0-9]*)([mg])$`)
+	mcpServerNameRe = regexp.MustCompile(`^[a-z0-9]+$`)
+	nameRe          = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	hostnameRe      = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$`)
+	portRe          = regexp.MustCompile(`^(?:(\d+):)?(\d+)(?:/(tcp|tcp4|tcp6|udp|udp4|udp6))?$`)
+	memoryRe        = regexp.MustCompile(`^(?i)([1-9][0-9]*)([mg])$`)
 
 	unknownFieldRe = regexp.MustCompile(`^line (\d+): field (\S+) not found in type \S+$`)
 	inTypeRe       = regexp.MustCompile(` in type \S+`)
@@ -201,6 +202,37 @@ type Bridge struct {
 	Env      string `yaml:"env"`
 }
 
+// Clone keeps the project on the sandbox's own disk as a git clone, instead of
+// sharing the host's copy. It is written as a block, or as a bare true or
+// false for a clone with nothing else to say.
+type Clone struct {
+	Enabled      bool     `yaml:"enabled"`
+	SyncInterval string   `yaml:"sync_interval"`
+	Include      []string `yaml:"include"`
+}
+
+func (c Clone) IsSet() bool {
+	return c.Enabled || c.SyncInterval != "" || len(c.Include) > 0
+}
+
+func (c *Clone) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Decode(&c.Enabled)
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			switch key := node.Content[i]; key.Value {
+			case "enabled", "sync_interval", "include":
+			default:
+				return fmt.Errorf("line %d: field %s not found in type config.Clone", key.Line, key.Value)
+			}
+		}
+		type plain Clone
+		return node.Decode((*plain)(c))
+	}
+	return fmt.Errorf("line %d: clone is true, false or a block of its own keys", node.Line)
+}
+
 // MCPServer is a command lid registers with sbx as an MCP server for this
 // sandbox alone. It runs on the host, outside the sandbox, so the server can
 // be told which sandbox is calling by lid rather than by the agent.
@@ -216,8 +248,13 @@ const SandboxPlaceholder = "{sandbox}"
 // RegisteredName is the name the server goes by in sbx, which is one list for
 // the whole machine: the sandbox's name keeps two projects' servers apart.
 func (m MCPServer) RegisteredName(sandbox string) string {
-	return "lid-" + sandbox + "-" + m.Name
+	return RegisteredMCPPrefix + sandbox + "-" + m.Name
 }
+
+// RegisteredMCPPrefix starts every name lid registers. A config cannot list
+// such a name under mcp, or one sandbox could borrow the server that vouches
+// for another.
+const RegisteredMCPPrefix = "lid-"
 
 // ResolvedArgs returns the args with the placeholder filled in.
 func (m MCPServer) ResolvedArgs(sandbox string) []string {
@@ -229,9 +266,13 @@ func (m MCPServer) ResolvedArgs(sandbox string) []string {
 }
 
 func (m MCPServer) validate() error {
-	if !nameRe.MatchString(m.Name) {
+	if !mcpServerNameRe.MatchString(m.Name) {
 		return failure.New("mcp_servers name %q is not a server name", m.Name).
-			WithFix("use lowercase letters, digits and dashes")
+			WithFix("use lowercase letters and digits; lid puts the sandbox's name in front, and a dash would blur where one ends")
+	}
+	if strings.Contains(m.Command, "/") && !filepath.IsAbs(m.Command) {
+		return failure.New("mcp_servers entry %s runs %q, a path relative to the project", m.Name, m.Command).
+			WithFix("name a program on your PATH or give its full path, outside the project")
 	}
 	if strings.TrimSpace(m.Command) == "" {
 		return failure.New("mcp_servers entry %s has no command", m.Name).
@@ -330,9 +371,7 @@ type Config struct {
 	BaseImage       string            `yaml:"base_image"`
 	Template        string            `yaml:"template"`
 	Workspace       string            `yaml:"workspace"`
-	Clone           bool              `yaml:"clone"`
-	CloneSync       string            `yaml:"clone_sync_interval"`
-	CloneFiles      []string          `yaml:"clone_files"`
+	Clone           Clone             `yaml:"clone"`
 	Packages        []string          `yaml:"packages"`
 	Runtimes        map[string]Scalar `yaml:"runtimes"`
 	Ports           []Scalar          `yaml:"ports"`
@@ -674,7 +713,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if _, err := parseCloneSync(c.CloneSync); err != nil {
+	if _, err := parseCloneSync(c.Clone.SyncInterval); err != nil {
 		return err
 	}
 
@@ -736,7 +775,7 @@ func (c *Config) Validate() error {
 		seen[server.Name] = true
 	}
 
-	for _, file := range c.CloneFiles {
+	for _, file := range c.Clone.Include {
 		if err := validateCloneFile(file); err != nil {
 			return err
 		}
@@ -782,13 +821,13 @@ func validateCloneFile(file string) error {
 	clean := filepath.ToSlash(filepath.Clean(file))
 	switch {
 	case strings.TrimSpace(file) == "" || clean == ".":
-		return failure.New("a clone_files entry is empty").
+		return failure.New("a clone.include entry is empty").
 			WithFix("remove it, or name a file in the project")
 	case filepath.IsAbs(file) || strings.HasPrefix(file, "~"), clean == "..", strings.HasPrefix(clean, "../"):
-		return failure.New("clone_files entry %q is outside the project", file).
+		return failure.New("clone.include entry %q is outside the project", file).
 			WithFix("write it relative to the project, like .env")
 	case clean == ".git" || strings.HasPrefix(clean, ".git/"):
-		return failure.New("clone_files entry %q is inside .git", file).
+		return failure.New("clone.include entry %q is inside .git", file).
 			WithFix("the clone has a .git of its own; name files git ignores instead")
 	}
 	return nil
@@ -802,6 +841,10 @@ func validateMCPName(name string) error {
 	if strings.ContainsAny(name, ", \t") {
 		return failure.New("mcp entry %q is not a single server name", name).
 			WithFix("list each server on its own line")
+	}
+	if strings.HasPrefix(strings.ToLower(name), RegisteredMCPPrefix) {
+		return failure.New("mcp entry %q names a server lid registers for one sandbox", name).
+			WithFix("declare it under mcp_servers, so this sandbox gets one of its own")
 	}
 	if strings.EqualFold(name, "none") {
 		return failure.New("mcp entry %q is reserved", name).
@@ -838,9 +881,7 @@ func (c *Config) backendExclusion() (field, why, owner string) {
 		{"base_image", c.BaseImage != "", "a nono session is a host process, not a container"},
 		{"template", c.Template != "", "a nono session is a host process, not a container"},
 		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
-		{"clone", c.Clone, "a nono session works in the project itself, so there is nothing to clone into"},
-		{"clone_sync_interval", c.CloneSync != "", "a nono session works in the project itself, so there is no clone to copy out"},
-		{"clone_files", len(c.CloneFiles) > 0, "a nono session works in the project itself, so those files are already there"},
+		{"clone", c.Clone.IsSet(), "a nono session works in the project itself, so there is nothing to clone into"},
 		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
 		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
 	}, BackendSbx
@@ -1198,7 +1239,7 @@ const (
 
 // CloneSyncInterval is how often a clone's work is copied out to the host.
 func (c *Config) CloneSyncInterval() time.Duration {
-	if d, err := parseCloneSync(c.CloneSync); err == nil {
+	if d, err := parseCloneSync(c.Clone.SyncInterval); err == nil {
 		return d
 	}
 	return DefaultCloneSync
@@ -1210,11 +1251,11 @@ func parseCloneSync(value string) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(value)
 	if err != nil {
-		return 0, failure.New("clone_sync_interval %q is not a length of time", value).
+		return 0, failure.New("clone.sync_interval %q is not a length of time", value).
 			WithFix("write it like 30s or 2m")
 	}
 	if d < MinCloneSync || d > MaxCloneSync {
-		return 0, failure.New("clone_sync_interval %q is outside %s to %s", value, MinCloneSync, MaxCloneSync).
+		return 0, failure.New("clone.sync_interval %q is outside %s to %s", value, MinCloneSync, MaxCloneSync).
 			WithFix("pick a length of time in that range, or leave it out to use %s", DefaultCloneSync)
 	}
 	return d, nil

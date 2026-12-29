@@ -29,7 +29,7 @@ func sharedFolders(cfg *config.Config) (dirs []string, fix string) {
 	}
 
 	var fixes []string
-	if !cfg.Clone {
+	if !cfg.Clone.Enabled {
 		dirs = append(dirs, cfg.ProjectDir)
 		where := "in " + cfg.Ref()
 		if cfg.Sectioned {

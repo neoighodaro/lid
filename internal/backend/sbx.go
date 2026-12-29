@@ -410,7 +410,7 @@ func sbxSteps(cfg *config.Config) [][]string {
 		steps = append(steps, []string{"sbx", "policy", "allow", "network", "--sandbox", cfg.Name, strings.Join(allow, ",")})
 	}
 
-	if cfg.Clone && len(cfg.CloneFiles) > 0 {
+	if cfg.Clone.Enabled && len(cfg.Clone.Include) > 0 {
 		steps = append(steps, sbxSelfArgv(cfg, sbxCloneFilesScript(cfg)))
 	}
 
@@ -495,7 +495,7 @@ func sbxCreateArgv(cfg *config.Config) []string {
 	// invalidate a virtiofs dentry it still holds, and once it does, getcwd
 	// fails for good: bash, git and node all refuse to run in a directory the
 	// kernel now calls deleted, and only a restart brings the mount back.
-	if cfg.Clone {
+	if cfg.Clone.Enabled {
 		argv = append(argv, "--clone")
 	}
 

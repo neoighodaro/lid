@@ -129,14 +129,11 @@ backends:
     # sandbox can read its own working directory until the sandbox restarts.
     # clone: true
 
-    # How often a clone's work is copied out while a session runs, from 10s to
-    # 30m. Shorter loses less if the sandbox is removed mid-session.
-    # clone_sync_interval: 30s
-
-    # Files git ignores that the project still needs, copied into the clone
-    # when the sandbox is created. Only used with 'clone: true'.
-    # clone_files:
-    #   - .env
+    # To say more, write clone as a block in place of the line above, with
+    # 'enabled' set to true. Its 'sync_interval' is how often the clone's work
+    # is copied out while a session runs, from 10s to 30m, 30s by default. Its
+    # 'include' lists files git ignores that the project still needs, such as
+    # .env, copied into the clone when the sandbox is created.
 
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU
     # and half the host's memory. Changing them takes 'lid start --rebuild'.
@@ -186,7 +183,7 @@ backends:
     # becomes the sandbox's name. The command runs on your machine, outside
     # the sandbox, so lid asks before registering one it has not shown you.
     mcp_servers:
-      # - name: my-server
+      # - name: myserver
       #   command: my-server
       #   args: [mcp, --sandbox, "{sandbox}"]
 

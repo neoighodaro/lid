@@ -114,44 +114,52 @@ sbx only, and ignored on nono. A second path for the project inside the sandbox,
 workspace: /workspace
 ```
 
-### `clone`
+### `clone`, `clone.enabled`
 
 sbx only, off by default, and the recommended setup: `lid init` suggests it every time it writes a config. Work on a git clone on the sandbox's own disk instead of the host's shared copy.
 
 What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
 
-What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone_files`](#clone_files) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone.include`](#cloneinclude) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
 Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
 
 A clone keeps the agent from writing to your copy, not from reading it: your repository stays readable in the sandbox at `/run/sandbox/source`, ignored files such as `.env` included.
 
-```yaml
-clone: true
-```
-
-### `clone_sync_interval`
-
-sbx only, with [`clone`](#clone). How often lid copies the clone's work into your repository while a session runs. It defaults to `30s`, and takes any length of time from `10s` to `30m`. A shorter interval loses less when a sandbox is removed mid-session, and a longer one snapshots a large project less often. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+Write it as `clone: true`, or as a block when there is more to say:
 
 ```yaml
-clone: true
-clone_sync_interval: 2m
+clone:
+  enabled: true
+  sync_interval: 2m
+  include:
+    - .env
 ```
 
-### `clone_files`
+### `clone.sync_interval`
 
-sbx only, with [`clone`](#clone). Files and folders to copy into the clone when the sandbox is created, for what git ignores and the project still needs, such as `.env`. Write each one relative to the project. Nothing outside the project or inside `.git` is accepted.
+sbx only, with [`clone`](#clone-cloneenabled). How often lid copies the clone's work into your repository while a session runs. It defaults to `30s`, and takes any length of time from `10s` to `30m`. A shorter interval loses less when a sandbox is removed mid-session, and a longer one snapshots a large project less often. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+```yaml
+clone:
+  enabled: true
+  sync_interval: 2m
+```
+
+### `clone.include`
+
+sbx only, with [`clone`](#clone-cloneenabled). Files and folders to copy into the clone when the sandbox is created, for what git ignores and the project still needs, such as `.env`. Write each one relative to the project. Nothing outside the project or inside `.git` is accepted, and the copy is made inside the sandbox from its read-only view of your repository, so it cannot reach anything else on your machine.
 
 They are copied once, before [`scripts.on_create`](#scriptson_create) runs, so an install step can read them. A file that isn't in the project is skipped with a note. Later changes on your machine reach the sandbox only on `lid start --rebuild`, and the agent's changes to its copies stay in the sandbox: `lid git pull` brings back commits and tracked files, not ignored ones.
 
 The agent could already read these files at `/run/sandbox/source`, so listing one here gives it nothing new. It only puts the file where the project's tools look for it.
 
 ```yaml
-clone: true
-clone_files:
-  - .env
-  - storage/oauth-private.key
+clone:
+  enabled: true
+  include:
+    - .env
+    - storage/oauth-private.key
 ```
 
 ### `extra_workspaces`
@@ -403,6 +411,10 @@ mcp_servers:
 When the sandbox is created, lid registers each server as `lid-<sandbox>-<name>`, starting in the project folder, and gives it to the agent beside the servers in [`mcp`](#mcp). A rebuild registers it again, so an edited command takes effect then. Two sandboxes get two registrations, even with the same config. Removing a sandbox leaves its registration behind; remove it with `sbx mcp rm lid-<sandbox>-<name>`.
 
 The command runs on your machine, outside the sandbox, with everything you can reach. The config that names it lives in the project, where an agent sharing the folder could edit it. So lid shows you the commands and asks before it registers them, and asks again whenever they change. The answer is kept in lid's cache directory, where the agent can't write it. Without a terminal, lid refuses commands nobody has approved.
+
+The approval covers the command line, not what the program does once it runs. lid refuses a `command` that is a relative path or that resolves to a file inside the project, since the agent might be able to change it. The server still starts in the project folder, so don't pass it a script or config file from the project unless the sandbox is a clone.
+
+A `name` is lowercase letters and digits. A name starting with `lid-` can't be listed under [`mcp`](#mcp), so one sandbox can't borrow the server registered for another.
 
 sbx takes the arguments as a comma-separated list, so an argument can't be empty or contain a comma.
 

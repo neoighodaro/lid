@@ -2464,7 +2464,7 @@ func TestInitLeavesCloneOffInTheConfigItWrites(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the %s config init wrote does not load for sbx: %v", backend, err)
 		}
-		if cfg.Clone {
+		if cfg.Clone.Enabled {
 			t.Errorf("init %s turned clone on without being asked", backend)
 		}
 	}

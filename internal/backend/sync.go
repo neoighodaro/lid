@@ -23,7 +23,7 @@ type WorkKeeper interface {
 	SyncWork(h Host, cfg *config.Config) (string, error)
 }
 
-func (sbx) KeepsWork(cfg *config.Config) bool { return cfg.Clone }
+func (sbx) KeepsWork(cfg *config.Config) bool { return cfg.Clone.Enabled }
 
 // SyncTimeout bounds one whole copy, however many commands it takes.
 var SyncTimeout = 2 * time.Minute

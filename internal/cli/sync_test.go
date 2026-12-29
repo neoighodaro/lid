@@ -221,7 +221,7 @@ func TestAHungSandboxCannotHangTheSync(t *testing.T) {
 
 func TestTheSyncIntervalComesFromTheConfig(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "lid.yaml", "name: api\nclone: true\nclone_sync_interval: 2m\n")
+	write(t, dir, "lid.yaml", "name: api\nclone:\n  enabled: true\n  sync_interval: 2m\n")
 	cfg, err := config.Load(dir, "")
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestRebuildingASharedSandboxIntoACloneAsksNothingAboutItsWork(t *testing.T)
 
 func TestStartWarnsLoudlyThatACloneHoldsTheOnlyCopyOfTheWork(t *testing.T) {
 	dir := cloneProject(t)
-	write(t, dir, "lid.yaml", "name: api\nclone: true\nclone_sync_interval: 2m\n")
+	write(t, dir, "lid.yaml", "name: api\nclone:\n  enabled: true\n  sync_interval: 2m\n")
 	h := &sbxStartHost{sandbox: "api", settings: "{}"}
 
 	res := runSbxStart(t, dir, h, "start")

@@ -31,7 +31,7 @@ func syncHost(instance string, fetched *[]string) Host {
 func TestSyncWorkRejectsAnInstanceThatWouldEscapeItsRefs(t *testing.T) {
 	for _, instance := range []string{"", "../../heads/main", "20261229-101500/../../heads", "x 20261229-101500", "+refs/heads/*"} {
 		var fetched []string
-		cfg := &config.Config{Name: "api", ProjectDir: "/p", Clone: true}
+		cfg := &config.Config{Name: "api", ProjectDir: "/p", Clone: config.Clone{Enabled: true}}
 
 		_, err := sbx{}.SyncWork(syncHost(instance, &fetched), cfg)
 
@@ -45,7 +45,7 @@ func TestSyncWorkRejectsAnInstanceThatWouldEscapeItsRefs(t *testing.T) {
 }
 
 func TestSyncWorkKeepsEachSandboxInstanceApart(t *testing.T) {
-	cfg := &config.Config{Name: "api", ProjectDir: "/p", Clone: true}
+	cfg := &config.Config{Name: "api", ProjectDir: "/p", Clone: config.Clone{Enabled: true}}
 	var fetched []string
 
 	first, err := sbx{}.SyncWork(syncHost("20261229-101500", &fetched), cfg)
@@ -117,7 +117,7 @@ func TestPruneSyncedWorkRemovesOnlyCopiesTheUsersBranchesAlreadyHold(t *testing.
 		gitIn(t, dir, "update-ref", ref, commit)
 	}
 
-	cfg := &config.Config{Name: "api", ProjectDir: dir, Clone: true}
+	cfg := &config.Config{Name: "api", ProjectDir: dir, Clone: config.Clone{Enabled: true}}
 	removed := PruneSyncedWork(Host{}, cfg, "refs/lid/api/20261204-000000")
 
 	if len(removed) != 1 || removed[0] != "refs/lid/api/20261201-000000" {
@@ -207,7 +207,7 @@ func pulledRepo(t *testing.T) (dir string, cfg *config.Config, prefix string) {
 	prefix = "refs/lid/api/20261229-101500"
 	gitIn(t, dir, "update-ref", prefix+"/heads/main", tip)
 	gitIn(t, dir, "update-ref", prefix+"/wip", wip)
-	return dir, &config.Config{Name: "api", ProjectDir: dir, Clone: true}, prefix
+	return dir, &config.Config{Name: "api", ProjectDir: dir, Clone: config.Clone{Enabled: true}}, prefix
 }
 
 func TestPendingWorkListsWhatTheBranchLacksAndFlagsFilesThatRun(t *testing.T) {

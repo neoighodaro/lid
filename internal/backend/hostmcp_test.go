@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,9 +47,9 @@ func TestSbxReplacesARegistrationLeftByAnEarlierSandbox(t *testing.T) {
 	}
 }
 
-func TestSbxCopiesCloneFilesBeforeOnCreateScriptsRun(t *testing.T) {
+func TestSbxCopiesIncludedFilesBeforeOnCreateScriptsRun(t *testing.T) {
 	f := &sbxFake{}
-	cfg := sbxCfg(t, "name: api\nclone: true\nclone_files:\n  - .env\n  - storage/oauth key.pem\nscripts:\n  on_create:\n    - pnpm install\n")
+	cfg := sbxCfg(t, "name: api\nclone:\n  enabled: true\n  include:\n    - .env\n    - storage/oauth key.pem\nscripts:\n  on_create:\n    - pnpm install\n")
 
 	if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
 		t.Fatalf("Provision: %v", err)
@@ -66,7 +67,7 @@ func TestSbxCopiesCloneFilesBeforeOnCreateScriptsRun(t *testing.T) {
 
 func TestSbxCopiesNoFilesIntoASharedProject(t *testing.T) {
 	f := &sbxFake{}
-	cfg := sbxCfg(t, "name: api\nclone_files:\n  - .env\n")
+	cfg := sbxCfg(t, "name: api\nclone:\n  include:\n    - .env\n")
 
 	if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
 		t.Fatalf("Provision: %v", err)
@@ -101,5 +102,20 @@ func TestSbxFindsNoCredentialsWhenThereAreNone(t *testing.T) {
 
 	if found := Get(config.BackendSbx).(CredentialFinder).GitCredentials(f.host(), cfg); len(found) != 0 {
 		t.Errorf("found %v, want nothing", found)
+	}
+}
+
+func TestSbxRefusesAnMCPServerWhoseProgramIsInTheProject(t *testing.T) {
+	f := &sbxFake{}
+	cfg := sbxCfg(t, "name: api\n")
+	cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: filepath.Join(cfg.ProjectDir, "bin", "gaia")}}
+
+	_, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{})
+
+	if err == nil || !strings.Contains(err.Error(), "inside the project") {
+		t.Fatalf("err = %v, want a refusal", err)
+	}
+	if f.ran("sbx mcp add") {
+		t.Errorf("calls:\n%s\nregistered a program the agent can rewrite", f.lines())
 	}
 }
