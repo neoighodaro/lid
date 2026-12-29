@@ -1093,6 +1093,7 @@ type sbxStartHost struct {
 	stdin       io.Reader
 	interactive bool
 	noSnapshot  bool
+	notAClone   bool
 	hang        chan struct{}
 	noRemote    bool
 	probes      [][]string
@@ -1174,6 +1175,9 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 	case strings.Contains(line, ".lid-sync-id"):
 		if h.hang != nil {
 			<-h.hang
+		}
+		if h.notAClone {
+			return []byte("not-a-clone\n"), nil
 		}
 		if h.noSnapshot {
 			return []byte("fatal: not a git repository\n"), errors.New("exit status 128")

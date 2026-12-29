@@ -120,7 +120,7 @@ sbx only. Work on a git clone on the sandbox's own disk instead of the host's sh
 
 A clone keeps the agent from writing to your copy, not from reading it: your repository stays readable in the sandbox at `/run/sandbox/source`, ignored files such as `.env` included.
 
-Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. `lid git pull` moves your branch forward to the agent's commits once you have looked at them. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
 
 A clone also keeps the agent from writing to your copy of the project, so `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared).
 

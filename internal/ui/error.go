@@ -44,24 +44,42 @@ func renderError(s Styles, err error) string {
 	return out
 }
 
-// RenderWarning boxes a warning that must not be mistaken for one of the
-// single-line notes a start prints: what is wrong, why it matters, and what
-// to do about it.
-func RenderWarning(title, body, fix string) string {
-	return renderWarning(Err, title, body, fix)
+// Warning is one thing the user must not miss: what is wrong, why it matters,
+// and what to do about it.
+type Warning struct {
+	Title string
+	Body  string
+	Fix   string
 }
 
-func renderWarning(s Styles, title, body, fix string) string {
-	content := s.Warn.Bold(true).Render("Warning: "+title) + "\n\n" + s.Strong.Bold(false).Render(body)
-	if fix != "" {
-		content += "\n\n" + s.Faint.Render("fix") + "  " + s.Success.Render(fix)
+// RenderWarnings puts every warning a command has into a single box, so that
+// several of them read as one notice rather than a wall of them, and cannot be
+// mistaken for the single-line notes a start prints.
+func RenderWarnings(warnings ...Warning) string {
+	return renderWarnings(Err, warnings)
+}
+
+func RenderWarning(title, body, fix string) string {
+	return renderWarnings(Err, []Warning{{Title: title, Body: body, Fix: fix}})
+}
+
+func renderWarnings(s Styles, warnings []Warning) string {
+	inner := warningWidth - 4
+	parts := make([]string, 0, len(warnings))
+	for _, w := range warnings {
+		part := s.Warn.Bold(true).Render("Warning: "+w.Title) + "\n\n" + s.Strong.Bold(false).Render(w.Body)
+		if w.Fix != "" {
+			part += "\n\n" + s.Faint.Render("fix") + "  " + s.Success.Render(w.Fix)
+		}
+		parts = append(parts, part)
 	}
+	rule := "\n\n" + s.Faint.Render(strings.Repeat("─", inner)) + "\n\n"
 	return s.Warn.
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(Yellow).
 		Padding(0, 1).
 		Width(warningWidth).
-		Render(content)
+		Render(strings.Join(parts, rule))
 }
 
 const warningWidth = 76

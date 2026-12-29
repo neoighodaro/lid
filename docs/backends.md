@@ -61,8 +61,10 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 With [`clone: true`](configuration.md#clone) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:
 
 - While a session started by `lid start` or `lid resume` runs, lid copies the work out every 30 seconds, and once more when the session ends. [`clone_sync_interval`](configuration.md#clone_sync_interval) changes how often, between `10s` and `30m`.
-- `lid sync` does it on demand.
+- `lid git sync` does it on demand.
 - `lid start --rebuild`, `lid shell --rebuild` and `lid restart` do it before they replace the sandbox. If it fails, `--rebuild` asks before going ahead, and `lid restart` says so before its own question.
+
+`lid start`, `lid resume` and `lid shell` print a boxed warning every time they enter a clone sandbox, saying that the work lives only there and where lid copies it. When a start has more than one warning, such as a clone with a writable extra workspace, they share one box. A copy that fails before a sandbox is replaced gets a boxed warning too. When lid removes a clone sandbox it leaves out sbx's own paragraph about lost commits, because by then lid has copied the work out or told you it could not.
 
 Each copy fetches the sandbox's branches, plus a snapshot of everything the agent has not committed, into refs of lid's own:
 
@@ -79,11 +81,25 @@ git log refs/lid/api/20261229-101500/heads/main             # the agent's commit
 git switch -c rescued refs/lid/api/20261229-101500/wip      # its last state, uncommitted changes included
 ```
 
+### Bringing the agent's work into your branch
+
+The copies above are a safety net, and they leave your branches alone. To take the agent's commits, run `lid git pull` on the branch that should receive them:
+
+- It copies the work out first, then lists the commits your branch does not have.
+- It names any changed file your machine runs or obeys without being asked, such as a `Makefile`, `package.json`, `.envrc`, editor and CI configuration, or lid's own config. Read those before running anything.
+- It asks, then fast-forwards. It never merges: when your branch has commits of its own, it stops and leaves the merge to you. `--yes` skips the question.
+- `--uncommitted` also makes your working tree match what the agent has not committed, as unstaged changes. It refuses when your working tree has changes of its own, or when one of your untracked files would be overwritten.
+- When the sandbox is gone, it uses the last copy lid kept.
+
+lid never does this on its own. The agent's code reaches your folder only when you bring it, so that you can look first. When a session ends, lid says how many commits and uncommitted files are waiting.
+
+With the Claude agent, lid also tells the agent that it works in a clone: that you can't see its files, that it should commit and ask you to run `lid git pull`, and that your repository is readable at `/run/sandbox/source` for your newer commits and for ignored files such as `.env`.
+
 What this can't save:
 
 - Work since the last copy, when a sandbox is removed in the middle of a session.
 - Files git ignores, such as `.env` and `node_modules`.
-- Work in a sandbox nobody ran `lid` against, for example one attached to with `sbx run`. Run `lid sync` before removing it.
+- Work in a sandbox nobody ran `lid` against, for example one attached to with `sbx run`. Run `lid git sync` before removing it.
 - Worktrees the agent added in the sandbox: their commits are kept, but only the main worktree's uncommitted changes are.
 
 A copy can't hang lid. Each one gives up after two minutes, whether the sandbox stopped answering or the fetch stalled, and lid says so and carries on. The next copy starts from scratch.
@@ -91,7 +107,7 @@ A copy can't hang lid. Each one gives up after two minutes, whether the sandbox 
 Copies don't pile up either:
 
 - Uncommitted work lives in a single `wip` ref that each copy moves. Earlier snapshots become unreachable, and git's own housekeeping collects them, in the sandbox and in your repository.
-- Each sandbox gets one set of refs. When a session ends, and on `lid sync`, lid deletes the refs of earlier sandboxes whose work your own branches already hold. A sandbox's remote-tracking branches don't count, because `sbx rm` deletes them.
+- Each sandbox gets one set of refs. When a session ends, and on `lid git sync`, lid deletes the refs of earlier sandboxes whose work your own branches already hold. A sandbox's remote-tracking branches don't count, because `sbx rm` deletes them.
 - A copy that holds anything your branches don't, such as an unmerged commit or uncommitted changes, stays until you delete it with `git update-ref -d <ref>`.
 
 Git checks every object it fetches from the sandbox, and a copy never brings the sandbox's tags or submodules with it.

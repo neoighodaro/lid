@@ -34,7 +34,7 @@ func TestSyncFetchesTheSandboxesBranchesAndItsUncommittedWork(t *testing.T) {
 	dir := cloneProject(t)
 	h := &sbxStartHost{sandbox: "api", settings: "{}"}
 
-	res := runSbxStart(t, dir, h, "sync")
+	res := runSbxStart(t, dir, h, "git", "sync")
 
 	fetches := strings.Join(h.fetches(), "\n")
 	for _, want := range []string{
@@ -55,7 +55,7 @@ func TestSyncNeverMovesTheUsersOwnRefs(t *testing.T) {
 	dir := cloneProject(t)
 	h := &sbxStartHost{sandbox: "api", settings: "{}"}
 
-	runSbxStart(t, dir, h, "sync")
+	runSbxStart(t, dir, h, "git", "sync")
 
 	for _, fetch := range h.fetches() {
 		refspec := fetch[strings.LastIndex(fetch, " ")+1:]
@@ -76,9 +76,9 @@ func TestSyncRefusesAProjectThatIsNotAClone(t *testing.T) {
 	write(t, dir, "lid.yaml", "name: api\n")
 	h := &sbxStartHost{sandbox: "api", settings: "{}"}
 
-	_, err := runSbxStartErr(t, dir, h, "sync")
+	_, err := runSbxStartErr(t, dir, h, "git", "sync")
 
-	if err == nil || !strings.Contains(err.Error(), "nothing to copy out") {
+	if err == nil || !strings.Contains(err.Error(), "nothing to bring over") {
 		t.Errorf("sync of a shared project = %v, want it to say there is nothing to copy", err)
 	}
 	if len(h.fetches()) > 0 {
@@ -142,7 +142,7 @@ func TestStartSaysSoWhenTheWorkCouldNotBeCopiedOut(t *testing.T) {
 
 	res := runSbxStart(t, dir, h, "start")
 
-	if !strings.Contains(res.err, "cannot fetch the agent's commits") {
+	if !strings.Contains(unboxed(res.err), "cannot fetch the agent's commits") {
 		t.Errorf("a failed sync went unreported:\n%s", res.err)
 	}
 }
@@ -205,7 +205,7 @@ func TestAHungSandboxCannotHangTheSync(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := runSbxStartErr(t, dir, h, "sync")
+		_, err := runSbxStartErr(t, dir, h, "git", "sync")
 		done <- err
 	}()
 
@@ -215,7 +215,7 @@ func TestAHungSandboxCannotHangTheSync(t *testing.T) {
 			t.Errorf("sync against a hung sandbox = %v, want it to say the sandbox did not answer", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("lid sync hung along with the sandbox")
+		t.Fatal("lid git sync hung along with the sandbox")
 	}
 }
 
@@ -229,5 +229,142 @@ func TestTheSyncIntervalComesFromTheConfig(t *testing.T) {
 
 	if got := syncEvery(cfg); got != 2*time.Minute {
 		t.Errorf("syncing every %s, want the configured 2m", got)
+	}
+}
+
+func TestRebuildingASharedSandboxIntoACloneAsksNothingAboutItsWork(t *testing.T) {
+	dir := cloneProject(t)
+	h := &sbxStartHost{sandbox: "api", settings: "{}", notAClone: true, noRemote: true}
+
+	res := runSbxStart(t, dir, h, "start", "--rebuild")
+
+	if strings.Contains(res.err, "Replace it anyway?") || strings.Contains(unboxed(res.err), "cannot fetch") {
+		t.Errorf("asked about work that is already in the shared folder:\n%s", res.err)
+	}
+	if !h.ran("sbx rm") {
+		t.Errorf("did not replace the shared sandbox: %v", h.probes)
+	}
+	if len(h.fetches()) > 0 {
+		t.Errorf("fetched from a sandbox that has no clone: %v", h.fetches())
+	}
+}
+
+func TestStartWarnsLoudlyThatACloneHoldsTheOnlyCopyOfTheWork(t *testing.T) {
+	dir := cloneProject(t)
+	write(t, dir, "lid.yaml", "name: api\nclone: true\nclone_sync_interval: 2m\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	res := runSbxStart(t, dir, h, "start")
+
+	said := unboxed(res.err)
+	for _, want := range []string{"lives only in the api sandbox", "sbx rm", "refs/lid/api/", "every 2m0s", "lid git sync"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the warning does not say %q:\n%s", want, res.err)
+		}
+	}
+	if !strings.Contains(res.err, "╭") {
+		t.Errorf("the warning is not boxed:\n%s", res.err)
+	}
+}
+
+func TestShellWarnsThatACloneHoldsTheOnlyCopyOfTheWork(t *testing.T) {
+	dir := cloneProject(t)
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	res := runSbxStart(t, dir, h, "shell")
+
+	if !strings.Contains(unboxed(res.err), "lives only in the api sandbox") {
+		t.Errorf("lid shell entered a clone without a word:\n%s", res.err)
+	}
+}
+
+func TestASharedSandboxGetsNoWarningAboutACloneItDoesNotHave(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lid.yaml", "name: api\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	res := runSbxStart(t, dir, h, "start")
+
+	if strings.Contains(unboxed(res.err), "lives only in") {
+		t.Errorf("warned about a clone on a shared project:\n%s", res.err)
+	}
+}
+
+func TestAFailedCopyBeforeARebuildIsBoxed(t *testing.T) {
+	dir := cloneProject(t)
+	h := &sbxStartHost{sandbox: "api", settings: "{}", noRemote: true}
+
+	res := runSbxStart(t, dir, h, "start", "--rebuild")
+
+	said := unboxed(res.err)
+	if !strings.Contains(said, "the work in the api sandbox could not be copied out") || !strings.Contains(said, "cannot fetch the agent's commits") {
+		t.Errorf("the failure is not in the warning:\n%s", res.err)
+	}
+}
+
+func TestSeveralWarningsShareOneBox(t *testing.T) {
+	extra := t.TempDir()
+	dir := t.TempDir()
+	write(t, dir, "lid.yaml", "name: api\nclone: true\nextra_workspaces:\n  - "+extra+":rw\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	res := runSbxStart(t, dir, h, "start")
+
+	said := unboxed(res.err)
+	if !strings.Contains(said, "can write to this folder") || !strings.Contains(said, "lives only in the api sandbox") {
+		t.Fatalf("a warning is missing:\n%s", res.err)
+	}
+	if boxes := strings.Count(res.err, "╭"); boxes != 1 {
+		t.Errorf("%d boxes, want every warning in one:\n%s", boxes, res.err)
+	}
+}
+
+func TestGitPullRefusesAProjectThatIsNotAClone(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lid.yaml", "name: api\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	_, err := runSbxStartErr(t, dir, h, "git", "pull")
+
+	if err == nil || !strings.Contains(err.Error(), "nothing to bring over") {
+		t.Errorf("pull on a shared project = %v, want it to say there is nothing to bring over", err)
+	}
+}
+
+func agentPrompt(argv []string) string {
+	for i, arg := range argv {
+		if arg == "--append-system-prompt" && i+1 < len(argv) {
+			return argv[i+1]
+		}
+	}
+	return ""
+}
+
+func TestStartTellsTheAgentItWorksInAClone(t *testing.T) {
+	dir := cloneProject(t)
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	runSbxStart(t, dir, h, "start")
+
+	prompt := agentPrompt(h.argv)
+	for _, want := range []string{"private git clone", "lid git pull", "/run/sandbox/source", ".env", "Do not push"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the agent is not told %q:\n%s", want, prompt)
+		}
+	}
+	if n := strings.Count(strings.Join(h.argv, "\x00"), "--append-system-prompt"); n != 1 {
+		t.Errorf("%d --append-system-prompt flags, want one: %v", n, h.argv)
+	}
+}
+
+func TestStartTellsAnAgentInASharedFolderNothingAboutClones(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lid.yaml", "name: api\n")
+	h := &sbxStartHost{sandbox: "api", settings: "{}"}
+
+	runSbxStart(t, dir, h, "start")
+
+	if prompt := agentPrompt(h.argv); strings.Contains(prompt, "clone") {
+		t.Errorf("told an agent in a shared folder about a clone:\n%s", prompt)
 	}
 }

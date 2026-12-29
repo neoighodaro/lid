@@ -1669,3 +1669,41 @@ func TestCloneSyncIntervalHasADefaultAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestASharedKeyOnlyOneBackendUsesSaysWhereToMoveIt(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nclone: true\nbackends:\n  sbx:\n    packages: [jq]\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := LoadFor(dir, "", BackendSbx)
+
+	var f *failure.Error
+	if !errors.As(err, &f) {
+		t.Fatalf("loading a top-level clone beside a nono section = %v, want a failure", err)
+	}
+	if !strings.Contains(f.What, "backends.nono") || !strings.Contains(f.What, "clone") {
+		t.Errorf("the failure does not name the section and key: %s", f.What)
+	}
+	if !strings.Contains(f.Fix, "backends.sbx") || strings.Contains(f.Fix, "switch to the sbx backend") {
+		t.Errorf("the fix sends someone already on sbx to sbx instead of to the section: %s", f.Fix)
+	}
+}
+
+func TestCloneUnderTheSbxSectionLoadsBesideANonoSection(t *testing.T) {
+	dir := t.TempDir()
+	body := "name: api\nbackends:\n  sbx:\n    clone: true\n    clone_sync_interval: 10s\n  nono:\n    audit: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadFor(dir, "", BackendSbx)
+
+	if err != nil {
+		t.Fatalf("clone under backends.sbx: %v", err)
+	}
+	if !cfg.Clone || cfg.CloneSyncInterval() != 10*time.Second || !cfg.Sectioned {
+		t.Errorf("clone %v, interval %s, sectioned %v; want the sbx section applied", cfg.Clone, cfg.CloneSyncInterval(), cfg.Sectioned)
+	}
+}

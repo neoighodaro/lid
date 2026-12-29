@@ -37,6 +37,11 @@ var syncInstance = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 const (
 	syncInstanceFile = "$HOME/.lid-sync-id"
 	syncSnapshotRef  = "refs/lid/wip"
+
+	// syncNotAClone is what a sandbox answers when it was created sharing the
+	// project folder: the config can say clone before the sandbox is rebuilt
+	// into one, and until then the work is already on the host.
+	syncNotAClone = "not-a-clone"
 )
 
 func syncRefs(cfg *config.Config) string { return "refs/lid/" + cfg.Name + "/" }
@@ -62,9 +67,12 @@ func (b sbx) SyncWork(h Host, cfg *config.Config) (string, error) {
 			WithFix(sbxExecFix)
 	}
 	instance := lastLine(out)
+	if instance == syncNotAClone {
+		return "", nil
+	}
 	if !syncInstance.MatchString(instance) {
 		return "", failure.New("the %s sandbox did not say which copy of the project it holds", cfg.Name).
-			WithFix("remove %s in the sandbox, then run 'lid sync' again", syncInstanceFile)
+			WithFix("remove %s in the sandbox, then run 'lid git sync' again", syncInstanceFile)
 	}
 
 	prefix := syncRefs(cfg) + instance
@@ -83,7 +91,7 @@ func (b sbx) SyncWork(h Host, cfg *config.Config) (string, error) {
 	}
 	if out, err := fetch("+" + syncSnapshotRef + ":" + prefix + "/wip"); err != nil {
 		return prefix, failure.New("the agent's commits are in %s, but its uncommitted changes could not be fetched: %s", prefix, syncWhy(out, err)).
-			WithFix("have the agent commit its work, then run 'lid sync'")
+			WithFix("have the agent commit its work, then run 'lid git sync'")
 	}
 	return prefix, nil
 }
@@ -179,6 +187,7 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 // housekeeping collects them.
 func sbxSnapshotScript(cfg *config.Config) string {
 	return fmt.Sprintf(`set -e
+[ -d /run/sandbox/source ] || { echo %s; exit 0; }
 cd %q
 id_file=%q
 [ -s "$id_file" ] || date -u +%%Y%%m%%d-%%H%%M%%S > "$id_file"
@@ -200,7 +209,7 @@ if head=$(git rev-parse -q --verify HEAD^{commit}); then
   fi
 fi
 cat "$id_file"
-`, cfg.ProjectDir, syncInstanceFile, syncSnapshotRef)
+`, syncNotAClone, cfg.ProjectDir, syncInstanceFile, syncSnapshotRef)
 }
 
 func lastLine(s string) string {

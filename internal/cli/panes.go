@@ -250,6 +250,10 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	}
 
 	profile := provisioned.Path
+	var prompts []string
+	if workKeeper(b, cfg) != nil && config.IsClaudeAgent(cfg.Agent) {
+		prompts = append(prompts, clonePrompt(cfg))
+	}
 	if session != nil {
 		held = make(chan os.Signal, 1)
 		signal.Notify(held, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
@@ -265,13 +269,16 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 			held = nil
 		} else {
 			defer undo()
-			agentArgs = append(slices.Clip(agentArgs), "--append-system-prompt", panesPrompt(cfg, session.listener))
+			prompts = append(prompts, panesPrompt(cfg, session.listener))
 			if session.profile != "" {
 				profile = session.profile
 			}
 		}
 	}
 
+	if len(prompts) > 0 {
+		agentArgs = append(slices.Clip(agentArgs), "--append-system-prompt", strings.Join(prompts, "\n\n"))
+	}
 	argv, err := b.StartArgv(cfg, profile, agentArgs)
 	if err != nil {
 		return err

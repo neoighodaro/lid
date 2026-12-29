@@ -308,7 +308,9 @@ type Config struct {
 	LocalPath     string        `yaml:"-"`
 	ProjectDir    string        `yaml:"-"`
 	BackendSource BackendSource `yaml:"-"`
-	Selected      string        `yaml:"-"`
+	// Sectioned says the file keeps per-backend keys under backends:.
+	Sectioned bool   `yaml:"-"`
+	Selected  string `yaml:"-"`
 }
 
 // Discover returns the first config candidate present under projectDir.
@@ -436,6 +438,7 @@ func ParseFor(path, backend string) (*Config, error) {
 	if err := validated(cfg); err != nil {
 		return nil, err
 	}
+	cfg.Sectioned = hasSections
 	if !hasSections {
 		return cfg, nil
 	}
@@ -451,6 +454,9 @@ func ParseFor(path, backend string) (*Config, error) {
 		if err != nil {
 			var f *failure.Error
 			if errors.As(err, &f) {
+				if field, _, owner := other.backendExclusion(); field != "" && strings.HasSuffix(f.What, " cannot use "+field) {
+					f.Fix = fmt.Sprintf("%s is set where every backend reads it; move it under %s.%s so only %s does", field, sectionsKey, owner, owner)
+				}
 				f.What = sectionsKey + "." + name + ": " + f.What
 				return nil, failure.At(err, ref)
 			}
@@ -719,29 +725,26 @@ func (c *Config) BuildsImage() bool {
 }
 
 func (c *Config) validateBackendExclusions() error {
-	if c.BuildsImage() {
-		for _, conflict := range []struct {
-			field string
-			set   bool
-			why   string
-		}{
-			{"allow_commands", len(c.AllowCommands) > 0, "a container image has no host command shims to lift"},
-			{"network_profile", c.NetworkProfile != "", "a container image has no nono network policy to pick"},
-			{"audit", c.Audit, "a container image has no nono audit trail to keep"},
-			{"paths", c.Paths.IsSet(), "a container image has no host filesystem to grant"},
-		} {
-			if conflict.set {
-				return failure.New("the %s backend cannot use %s", c.Backend, conflict.field).
-					WithFix("%s, so drop it, or switch to the %s backend", conflict.why, BackendNono)
-			}
-		}
+	field, why, owner := c.backendExclusion()
+	if field == "" {
 		return nil
 	}
-	for _, conflict := range []struct {
+	fix := why + ", or switch to the " + owner + " backend"
+	if owner == BackendNono {
+		fix = why + ", so drop it, or switch to the " + owner + " backend"
+	}
+	return failure.New("the %s backend cannot use %s", c.Backend, field).WithFix("%s", fix)
+}
+
+// backendExclusion names the first key c sets that its backend cannot use,
+// why not, and the backend that can.
+func (c *Config) backendExclusion() (field, why, owner string) {
+	type conflict struct {
 		field string
 		set   bool
 		why   string
-	}{
+	}
+	conflicts, owner := []conflict{
 		{"base_image", c.BaseImage != "", "a nono session is a host process, not a container"},
 		{"template", c.Template != "", "a nono session is a host process, not a container"},
 		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
@@ -749,12 +752,21 @@ func (c *Config) validateBackendExclusions() error {
 		{"clone_sync_interval", c.CloneSync != "", "a nono session works in the project itself, so there is no clone to copy out"},
 		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
 		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
-	} {
+	}, BackendSbx
+	if c.BuildsImage() {
+		conflicts, owner = []conflict{
+			{"allow_commands", len(c.AllowCommands) > 0, "a container image has no host command shims to lift"},
+			{"network_profile", c.NetworkProfile != "", "a container image has no nono network policy to pick"},
+			{"audit", c.Audit, "a container image has no nono audit trail to keep"},
+			{"paths", c.Paths.IsSet(), "a container image has no host filesystem to grant"},
+		}, BackendNono
+	}
+	for _, conflict := range conflicts {
 		if conflict.set {
-			return failure.New("the %s backend cannot use %s", c.Backend, conflict.field).WithFix("%s, or switch to the %s backend", conflict.why, BackendSbx)
+			return conflict.field, conflict.why, owner
 		}
 	}
-	return nil
+	return "", "", ""
 }
 
 // validatePaths keeps a grant from reaching nono as a path it cannot resolve. A

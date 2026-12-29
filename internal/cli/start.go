@@ -111,7 +111,7 @@ func start(cmd *cobra.Command, a *app.App, args []string, opts startOptions) err
 		return nil
 	}
 
-	if !confirmSharedFolders(a, cfg) {
+	if !confirmEntering(a, b, cfg) {
 		return nil
 	}
 

@@ -32,7 +32,7 @@ func newShellCommand(a *app.App) *cobra.Command {
 				return err
 			}
 
-			if !confirmSharedFolders(a, cfg) {
+			if !confirmEntering(a, b, cfg) {
 				return nil
 			}
 
