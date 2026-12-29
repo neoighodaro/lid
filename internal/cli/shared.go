@@ -32,7 +32,7 @@ func sharedFolders(cfg *config.Config) (dirs []string, fix string) {
 		if cfg.Sectioned {
 			where = "under backends.sbx in " + cfg.Ref()
 		}
-		fixes = append(fixes, "set 'clone: true' "+where+" so the agent works on its own copy and you fetch its commits")
+		fixes = append(fixes, "set 'clone: true' "+where+" so the agent works on its own copy and 'lid git pull' brings you its commits")
 	}
 	home, _ := os.UserHomeDir()
 	writable := false

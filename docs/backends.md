@@ -28,7 +28,7 @@ The same goes for every other host folder the agent can write to: an [`extra_wor
 
 `lid start`, `lid resume` and `lid shell` print a boxed warning that lists those folders, every time there are any. The first time, in a terminal, lid also asks whether to continue. It remembers a yes for that project and that list of folders, so it asks again only when the list changes. The answer is kept in lid's cache directory on your machine, where the agent can't write it. Without a terminal, lid warns and carries on.
 
-To close it on sbx, set [`clone: true`](configuration.md#clone) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits you fetch, which bring no hooks or config with them. nono always works in the project itself, so it has no equivalent.
+To close it on sbx, set [`clone: true`](configuration.md#clone) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits, which bring no hooks or config with them. [`lid git pull`](#bringing-the-agents-work-into-your-branch) moves your branch forward to them once you have looked. nono always works in the project itself, so it has no equivalent.
 
 A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. Keep secrets the agent shouldn't see out of the project folder.
 

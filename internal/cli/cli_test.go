@@ -2393,6 +2393,7 @@ func TestInitSuggestsCloneForSbx(t *testing.T) {
 		"cannot write to your copy of the project",
 		"live in your editor",
 		"commits",
+		"'lid git pull'",
 	} {
 		if !strings.Contains(got.out, want) {
 			t.Errorf("init sbx does not say %q:\n%s", want, got.out)
@@ -2423,6 +2424,7 @@ func TestInitForNonoPointsAtSbxForClone(t *testing.T) {
 		"backends.sbx",
 		"live in your editor",
 		"commits",
+		"'lid git pull'",
 	} {
 		if !strings.Contains(got.out, want) {
 			t.Errorf("init nono does not say %q:\n%s", want, got.out)

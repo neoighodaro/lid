@@ -103,7 +103,7 @@ func runInit(a *app.App, name, requested string, runtimes []string) error {
 }
 
 func cloneSuggestion(backend, path string) []string {
-	cost := "The cost: its edits don't show up live in your editor, and its work comes back as commits you fetch."
+	cost := "The cost: its edits don't show up live in your editor. Its work comes back as commits when you run 'lid git pull'."
 	if backend == config.BackendNono {
 		return []string{
 			"nono always works in the project itself, so the agent can write to your copy of it.",
