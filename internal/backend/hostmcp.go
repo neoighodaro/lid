@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,10 +14,22 @@ import (
 // registered under one is replaced, so an edited command takes effect on the
 // next rebuild.
 func sbxRegisterServers(h Host, cfg *config.Config, registered map[string]bool) ([]string, error) {
+	if len(cfg.MCPServers) == 0 {
+		return nil, nil
+	}
+	dir, err := sbxServerDir(cfg)
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, server := range cfg.MCPServers {
 		name := server.RegisteredName(cfg.Name)
-		if err := sbxServerOutsideProject(h, cfg, server); err != nil {
+		program, err := sbxServerProgram(h, cfg, server)
+		if err != nil {
+			return nil, err
+		}
+		args := server.ResolvedArgs(cfg.Name, cfg.ProjectDir)
+		if err := sbxServerArgsSafe(cfg, server, args); err != nil {
 			return nil, err
 		}
 		if registered[name] {
@@ -25,7 +38,11 @@ func sbxRegisterServers(h Host, cfg *config.Config, registered map[string]bool) 
 					WithFix("remove it yourself with 'sbx mcp rm %s', then run lid again", name)
 			}
 		}
-		if out, err := h.output(sbxMCPAddArgv(cfg, server)); err != nil {
+		argv := []string{"sbx", "mcp", "add", name, "--command", program}
+		if len(args) > 0 {
+			argv = append(argv, "--args="+strings.Join(args, ","))
+		}
+		if out, err := h.output(append(argv, "--dir", dir)); err != nil {
 			return nil, failure.New("cannot register the MCP server %s with sbx: %s", name, firstLine(out)).
 				WithFix("check the mcp_servers entry named %s in %s", server.Name, cfg.Ref())
 		}
@@ -34,30 +51,104 @@ func sbxRegisterServers(h Host, cfg *config.Config, registered map[string]bool) 
 	return names, nil
 }
 
-func sbxMCPAddArgv(cfg *config.Config, server config.MCPServer) []string {
-	argv := []string{"sbx", "mcp", "add", server.RegisteredName(cfg.Name), "--command", server.Command}
-	if args := server.ResolvedArgs(cfg.Name); len(args) > 0 {
-		argv = append(argv, "--args="+strings.Join(args, ","))
+// sbxAgentWritable lists the host folders the agent in this sandbox can write
+// to. Nothing a host MCP server runs or starts in may come from one: the user
+// approved a command line, and the agent could change what it means afterwards.
+func sbxAgentWritable(cfg *config.Config) []string {
+	var dirs []string
+	if !cfg.Clone.Enabled {
+		dirs = append(dirs, cfg.ProjectDir)
 	}
-	return append(argv, "--dir", cfg.ProjectDir)
+	home, _ := os.UserHomeDir()
+	for _, entry := range cfg.ExtraWorkspaces {
+		if w, err := config.ParseExtraWorkspace(entry); err == nil && !w.ReadOnly {
+			dirs = append(dirs, w.HostPath(home))
+		}
+	}
+	return dirs
 }
 
-// sbxServerOutsideProject refuses a server whose program lives in the project.
-// The user approved a command line, not a file's contents, and an agent that
-// can write to the project could swap what the name runs after the approval.
-func sbxServerOutsideProject(h Host, cfg *config.Config, server config.MCPServer) error {
+func agentWritable(cfg *config.Config, path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return true
+	}
+	for _, dir := range sbxAgentWritable(cfg) {
+		if within(abs, dir) || within(realPath(abs), realPath(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+// sbxServerDir is where a server starts. A clone's project is out of the
+// agent's reach, so the server starts there. A shared project is not: a
+// program that looks beside itself for modules or config would load what the
+// agent left, so it starts in a folder of lid's own and is told the project's
+// path only if its arguments ask for it.
+func sbxServerDir(cfg *config.Config) (string, error) {
+	if !agentWritable(cfg, cfg.ProjectDir) {
+		return cfg.ProjectDir, nil
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", failure.New("cannot find a folder to start MCP servers in: %v", err)
+	}
+	dir := filepath.Join(cache, "lid", "mcp-cwd")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", failure.New("cannot create %s to start MCP servers in: %v", dir, err)
+	}
+	return dir, nil
+}
+
+// sbxServerProgram returns the full path of the server's program, which is
+// what gets registered: a bare name would be looked up again at launch. It
+// refuses one the agent can write to, whether the file itself is there or a
+// link that leads out of there today.
+func sbxServerProgram(h Host, cfg *config.Config, server config.MCPServer) (string, error) {
 	path := server.Command
 	if !filepath.IsAbs(path) {
 		found, err := h.lookPath(path)
 		if err != nil {
-			return failure.New("cannot find %s, the command of the MCP server %s", server.Command, server.Name).
+			return "", failure.New("cannot find %s, the command of the MCP server %s", server.Command, server.Name).
 				WithFix("install it, or give its full path in mcp_servers in %s", cfg.Ref())
 		}
 		path = found
 	}
-	if within(realPath(path), realPath(cfg.ProjectDir)) {
-		return failure.New("the MCP server %s runs %s, which is inside the project", server.Name, path).
-			WithFix("the agent may be able to change that file; install the program outside the project")
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if agentWritable(cfg, path) || within(path, cfg.ProjectDir) || within(realPath(path), realPath(cfg.ProjectDir)) {
+		return "", failure.New("the MCP server %s runs %s, which is in a folder the agent works in", server.Name, path).
+			WithFix("the agent may be able to change that file; install the program somewhere else")
+	}
+	return path, nil
+}
+
+// sbxServerArgsSafe refuses an argument that names something in a folder the
+// agent can write to, bare or as the value of --flag=value: a script or config
+// file handed to the program is as good as the program. The project folder
+// itself may be named, since telling a server where the project is hands it
+// nothing to run.
+func sbxServerArgsSafe(cfg *config.Config, server config.MCPServer, args []string) error {
+	for _, arg := range args {
+		if strings.Contains(arg, ",") {
+			return failure.New("the MCP server %s gets an argument holding a comma: %s", server.Name, arg).
+				WithFix("sbx reads arguments as a comma-separated list; a project path with a comma cannot be passed")
+		}
+		values := []string{arg}
+		if _, value, ok := strings.Cut(arg, "="); ok {
+			values = append(values, value)
+		}
+		for _, value := range values {
+			if !filepath.IsAbs(value) || filepath.Clean(value) == filepath.Clean(cfg.ProjectDir) {
+				continue
+			}
+			if agentWritable(cfg, value) {
+				return failure.New("the MCP server %s is handed %s, which is in a folder the agent can write to", server.Name, value).
+					WithFix("the agent could change that file after you approved the command; keep it outside, or use 'clone' so the agent cannot write to the project")
+			}
+		}
 	}
 	return nil
 }

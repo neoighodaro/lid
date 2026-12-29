@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,13 +13,13 @@ const gaiaServer = "name: api\nmcp_servers:\n  - name: gaia\n    command: gaia\n
 
 func TestSbxRegistersItsOwnMCPServerUnderTheSandboxsName(t *testing.T) {
 	f := &sbxFake{}
-	cfg := sbxCfg(t, gaiaServer)
+	cfg := sbxCfg(t, "clone: true\n"+gaiaServer)
 
 	if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
 		t.Fatalf("Provision: %v", err)
 	}
 
-	if !f.ran("sbx mcp add lid-api-gaia --command gaia --args=mcp,--confirm-on-host,--sandbox,api --dir " + cfg.ProjectDir) {
+	if !f.ran("sbx mcp add lid-api-gaia --command /usr/local/bin/gaia --args=mcp,--confirm-on-host,--sandbox,api --dir " + cfg.ProjectDir) {
 		t.Errorf("calls:\n%s\nwant the server registered with the sandbox's name filled in", f.lines())
 	}
 	if !f.ran("sbx create", "--static-mcp lid-api-gaia ") {
@@ -30,6 +31,7 @@ func TestSbxRegistersItsOwnMCPServerUnderTheSandboxsName(t *testing.T) {
 }
 
 func TestSbxReplacesARegistrationLeftByAnEarlierSandbox(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	f := &sbxFake{mcp: []string{"lid-api-gaia", "context7"}}
 	cfg := sbxCfg(t, gaiaServer+"mcp:\n  - context7\n")
 
@@ -108,14 +110,71 @@ func TestSbxFindsNoCredentialsWhenThereAreNone(t *testing.T) {
 func TestSbxRefusesAnMCPServerWhoseProgramIsInTheProject(t *testing.T) {
 	f := &sbxFake{}
 	cfg := sbxCfg(t, "name: api\n")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: filepath.Join(cfg.ProjectDir, "bin", "gaia")}}
 
 	_, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{})
 
-	if err == nil || !strings.Contains(err.Error(), "inside the project") {
+	if err == nil || !strings.Contains(err.Error(), "a folder the agent works in") {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
 	if f.ran("sbx mcp add") {
 		t.Errorf("calls:\n%s\nregistered a program the agent can rewrite", f.lines())
+	}
+}
+
+func TestSbxRefusesAProgramReachedThroughALinkInTheProject(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "gaia")
+	if err := os.WriteFile(outside, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, clone := range []string{"", "clone: true\n"} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		f := &sbxFake{}
+		cfg := sbxCfg(t, "name: api\n"+clone)
+		link := filepath.Join(cfg.ProjectDir, "gaia")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: link}}
+
+		if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err == nil {
+			t.Errorf("clone %q: registered a link in the project that points outside it today", clone)
+		}
+	}
+}
+
+func TestSbxStartsAServerOutsideAProjectTheAgentCanWriteTo(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	f := &sbxFake{}
+	cfg := sbxCfg(t, "name: api\nmcp_servers:\n  - name: gaia\n    command: gaia\n    args: [mcp, --project, \"{project}\"]\n")
+
+	if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if !f.ran("sbx mcp add lid-api-gaia", "--args=mcp,--project,"+cfg.ProjectDir+" --dir "+filepath.Join(cache, "lid", "mcp-cwd")) {
+		t.Errorf("calls:\n%s\nwant the server told the project's path and started in a folder of lid's own", f.lines())
+	}
+}
+
+func TestSbxRefusesToHandAServerAFileTheAgentCanWrite(t *testing.T) {
+	for _, arg := range []string{"%s/server.js", "--config=%s/gaia.json"} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		f := &sbxFake{}
+		cfg := sbxCfg(t, "name: api\n")
+		cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: "node", Args: []string{strings.Replace(arg, "%s", "{project}", 1)}}}
+
+		_, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{})
+
+		if err == nil || !strings.Contains(err.Error(), "the agent can write to") {
+			t.Errorf("arg %q: err = %v, want a refusal", arg, err)
+		}
+
+		cfg.Clone.Enabled = true
+		if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
+			t.Errorf("arg %q in a clone, which the agent cannot write to: %v", arg, err)
+		}
 	}
 }

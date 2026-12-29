@@ -242,8 +242,12 @@ type MCPServer struct {
 	Args    []string `yaml:"args"`
 }
 
-// SandboxPlaceholder in an MCP server's args stands for the sandbox's name.
-const SandboxPlaceholder = "{sandbox}"
+// Placeholders in an MCP server's args: the sandbox's name, and the project's
+// path on the host.
+const (
+	SandboxPlaceholder = "{sandbox}"
+	ProjectPlaceholder = "{project}"
+)
 
 // RegisteredName is the name the server goes by in sbx, which is one list for
 // the whole machine: the sandbox's name keeps two projects' servers apart.
@@ -256,11 +260,12 @@ func (m MCPServer) RegisteredName(sandbox string) string {
 // for another.
 const RegisteredMCPPrefix = "lid-"
 
-// ResolvedArgs returns the args with the placeholder filled in.
-func (m MCPServer) ResolvedArgs(sandbox string) []string {
+// ResolvedArgs returns the args with the placeholders filled in.
+func (m MCPServer) ResolvedArgs(sandbox, project string) []string {
+	fill := strings.NewReplacer(SandboxPlaceholder, sandbox, ProjectPlaceholder, project)
 	args := make([]string, len(m.Args))
 	for i, arg := range m.Args {
-		args[i] = strings.ReplaceAll(arg, SandboxPlaceholder, sandbox)
+		args[i] = fill.Replace(arg)
 	}
 	return args
 }

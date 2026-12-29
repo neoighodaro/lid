@@ -63,7 +63,7 @@ func TestStartRegistersOnceApprovedAndDoesNotAskAgain(t *testing.T) {
 
 	runSbxStart(t, dir, h, "start")
 
-	if !h.ran("sbx mcp add lid-api-gaia --command gaia --args=mcp,--sandbox,api") {
+	if !h.ran("sbx mcp add lid-api-gaia") || !h.ran("--args=mcp,--sandbox,api --dir "+dir) {
 		t.Fatalf("an approved server was not registered: %v", h.probes)
 	}
 

@@ -179,7 +179,7 @@ func hostServers(cfg *config.Config) (shown, keys []string) {
 		return nil, nil
 	}
 	for _, server := range cfg.MCPServers {
-		argv := append([]string{server.Command}, server.ResolvedArgs(cfg.Name)...)
+		argv := append([]string{server.Command}, server.ResolvedArgs(cfg.Name, cfg.ProjectDir)...)
 		parts := make([]string, len(argv))
 		for i, arg := range argv {
 			parts[i] = arg

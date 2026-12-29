@@ -1761,7 +1761,7 @@ func TestMCPServersNameACommandSbxCanTake(t *testing.T) {
 	if got := server.RegisteredName(cfg.Name); got != "lid-api-gaia" {
 		t.Errorf("registered as %q, want lid-api-gaia", got)
 	}
-	if got := strings.Join(server.ResolvedArgs(cfg.Name), " "); got != "mcp --sandbox api" {
+	if got := strings.Join(server.ResolvedArgs(cfg.Name, cfg.ProjectDir), " "); got != "mcp --sandbox api" {
 		t.Errorf("args = %q, want the sandbox's name filled in", got)
 	}
 
