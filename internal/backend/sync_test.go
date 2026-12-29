@@ -383,3 +383,42 @@ func TestPullWorkTakesTheCommitsThatWereShownNotWhateverTheRefHoldsNow(t *testin
 		t.Errorf("app.go = %q, want the uncommitted version that was reviewed", body)
 	}
 }
+
+func TestRiskyPathsCatchARiskyDirectorysNameOnAPlainEntry(t *testing.T) {
+	for _, name := range []string{".claude", ".vscode", "sub/.husky", "a/.Config/Lid"} {
+		if risky := riskyPaths([]string{name}); len(risky) != 1 {
+			t.Errorf("%q is not flagged, though it stands where a directory tools obey would", name)
+		}
+	}
+	if risky := riskyPaths([]string{"src/claude.go", "vscode/notes.md"}); len(risky) != 0 {
+		t.Errorf("flagged %q, which only resemble the names", risky)
+	}
+}
+
+func TestPendingWorkFlagsEverySymlinkTheAgentAdds(t *testing.T) {
+	dir, cfg, prefix := pulledRepo(t)
+	tip := gitIn(t, dir, "rev-parse", prefix+"/heads/main")
+	blob := gitIn(t, dir, "hash-object", "-w", "--stdin")
+	gitIn(t, dir, "read-tree", tip)
+	gitIn(t, dir, "update-index", "--add", "--cacheinfo", "120000,"+blob+",tools")
+	tree := gitIn(t, dir, "write-tree")
+	linked := gitIn(t, dir, "commit-tree", tree, "-p", tip, "-m", "agent: link tools")
+	gitIn(t, dir, "read-tree", "HEAD")
+	gitIn(t, dir, "update-ref", prefix+"/heads/main", linked)
+	gitIn(t, dir, "update-ref", "-d", prefix+"/wip")
+
+	p, err := PendingWork(Host{}, cfg, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := false
+	for _, name := range p.Risky {
+		if strings.HasPrefix(name, "tools") && strings.Contains(name, "symbolic link") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("risky = %q, want the symlink named tools flagged whatever it is called", p.Risky)
+	}
+}

@@ -105,11 +105,11 @@ func PendingWork(h Host, cfg *config.Config, prefix string) (Pending, error) {
 		if _, err := git("merge-base", "--is-ancestor", "HEAD", p.Tip); err != nil {
 			p.Diverged = true
 		}
-		names, err := changedNames(git, "HEAD", p.Tip)
+		risky, err := riskyChanges(git, "HEAD", p.Tip)
 		if err != nil {
 			return p, err
 		}
-		p.Risky = riskyPaths(names)
+		p.Risky = risky
 	}
 
 	wip, err := git("rev-parse", "--verify", "--quiet", prefix+"/wip^{commit}")
@@ -130,12 +130,47 @@ func PendingWork(h Host, cfg *config.Config, prefix string) (Pending, error) {
 	p.Wip = wip
 	under, err := git("rev-parse", "--verify", "--quiet", wip+"^")
 	p.OnBranch = err == nil && under == p.Tip
-	names, err := changedNames(git, wip+"^", wip)
+	risky, err := riskyChanges(git, wip+"^", wip)
 	if err != nil {
 		return p, err
 	}
-	p.Risky = mergeSorted(p.Risky, riskyPaths(names))
+	p.Risky = mergeSorted(p.Risky, risky)
 	return p, nil
+}
+
+const (
+	gitModeSymlink   = "120000"
+	gitModeSubmodule = "160000"
+)
+
+// riskyChanges lists, ready to show, what differs between two commits that a
+// machine runs or obeys without being asked. Beyond the files riskyPaths
+// knows by name, that is every symbolic link and submodule the change adds or
+// alters: a link standing where .vscode or a Makefile should be has a name
+// that says nothing about where it leads.
+func riskyChanges(git func(...string) (string, error), from, to string) ([]string, error) {
+	out, err := git("diff", "--raw", "--no-renames", "--no-abbrev", "-z", from, to)
+	if err != nil {
+		return nil, failure.New("cannot list what changed between %s and %s: %s", from, to, firstLine(out))
+	}
+	var names, risky []string
+	fields := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		meta := strings.Fields(strings.TrimPrefix(fields[i], ":"))
+		name := fields[i+1]
+		if len(meta) < 2 || name == "" {
+			return nil, failure.New("cannot read what changed between %s and %s", from, to)
+		}
+		switch meta[1] {
+		case gitModeSymlink:
+			risky = append(risky, displayName(name)+" (a symbolic link)")
+		case gitModeSubmodule:
+			risky = append(risky, displayName(name)+" (a submodule)")
+		default:
+			names = append(names, name)
+		}
+	}
+	return mergeSorted(risky, riskyPaths(names)), nil
 }
 
 // changedNames lists the files that differ between two commits, exactly as
@@ -246,8 +281,9 @@ func riskyPaths(names []string) []string {
 	for _, name := range names {
 		lower := strings.ToLower(name)
 		hit := riskyNames[path.Base(lower)] || strings.HasSuffix(lower, ".mk")
+		within := "/" + lower + "/"
 		for _, dir := range riskyDirs {
-			if strings.HasPrefix(lower, dir) || strings.Contains(lower, "/"+dir) {
+			if strings.Contains(within, "/"+dir) {
 				hit = true
 			}
 		}
