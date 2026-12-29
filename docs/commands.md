@@ -204,6 +204,21 @@ Stop this project's sandbox, leaving it there to start again.
 lid stop
 ```
 
+## lid sync
+
+Copy the work in a clone sandbox into this repository.
+
+With 'clone: true' the project lives in the sandbox, and removing the sandbox
+removes the work. This fetches the sandbox's branches, and a snapshot of what
+the agent has not committed, into refs under refs/lid/ in this repository.
+Nothing is checked out and none of your branches move.
+
+'lid start' does the same in the background while a session runs.
+
+```
+lid sync
+```
+
 ## lid update
 
 Replace this lid binary with the latest release.

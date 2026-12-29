@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neoighodaro/lid/internal/failure"
 )
@@ -1636,5 +1637,35 @@ func TestLidLocalYamlWithoutExtraWorkspacesKeepsTheConfigs(t *testing.T) {
 	}
 	if strings.Join(cfg.ExtraWorkspaces, ",") != "/shared" {
 		t.Errorf("ExtraWorkspaces = %v, want lid.yaml's kept", cfg.ExtraWorkspaces)
+	}
+}
+
+func TestCloneSyncIntervalHasADefaultAndBounds(t *testing.T) {
+	load := func(value string) (*Config, error) {
+		dir := t.TempDir()
+		body := "name: api\nclone: true\n"
+		if value != "" {
+			body += "clone_sync_interval: " + value + "\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, "")
+	}
+
+	for value, want := range map[string]time.Duration{"": 30 * time.Second, "10s": 10 * time.Second, "2m": 2 * time.Minute, "30m": 30 * time.Minute} {
+		cfg, err := load(value)
+		if err != nil {
+			t.Errorf("clone_sync_interval %q: %v", value, err)
+			continue
+		}
+		if got := cfg.CloneSyncInterval(); got != want {
+			t.Errorf("clone_sync_interval %q syncs every %s, want %s", value, got, want)
+		}
+	}
+	for _, value := range []string{"9s", "31m", "0", "soon", "-30s"} {
+		if _, err := load(value); err == nil {
+			t.Errorf("clone_sync_interval %q was accepted", value)
+		}
 	}
 }

@@ -118,10 +118,23 @@ workspace: /workspace
 
 sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
 
+A clone keeps the agent from writing to your copy, not from reading it: your repository stays readable in the sandbox at `/run/sandbox/source`, ignored files such as `.env` included.
+
+Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
 A clone also keeps the agent from writing to your copy of the project, so `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared).
 
 ```yaml
 clone: true
+```
+
+### `clone_sync_interval`
+
+sbx only, with [`clone`](#clone). How often lid copies the clone's work into your repository while a session runs. It defaults to `30s`, and takes any length of time from `10s` to `30m`. A shorter interval loses less when a sandbox is removed mid-session, and a longer one snapshots a large project less often. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+```yaml
+clone: true
+clone_sync_interval: 2m
 ```
 
 ### `extra_workspaces`

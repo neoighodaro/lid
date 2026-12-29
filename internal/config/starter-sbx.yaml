@@ -124,7 +124,13 @@ backends:
     # can go stale under load, and after that nothing in the sandbox can read
     # its own working directory until the sandbox restarts. It also keeps the
     # agent from writing to your copy, which 'lid start' otherwise warns about.
+    # lid copies the clone's work into refs/lid/ in your repository as it goes,
+    # because removing the sandbox removes the clone.
     # clone: true
+
+    # How often a clone's work is copied out while a session runs, from 10s to
+    # 30m. Shorter loses less if the sandbox is removed mid-session.
+    # clone_sync_interval: 30s
 
     # CPUs and memory for the sandbox. By default sbx gives it every host CPU
     # and half the host's memory. Changing them takes 'lid start --rebuild'.

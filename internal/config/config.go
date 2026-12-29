@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/neoighodaro/lid/internal/envfile"
 	"github.com/neoighodaro/lid/internal/failure"
@@ -278,6 +279,7 @@ type Config struct {
 	Template        string            `yaml:"template"`
 	Workspace       string            `yaml:"workspace"`
 	Clone           bool              `yaml:"clone"`
+	CloneSync       string            `yaml:"clone_sync_interval"`
 	Packages        []string          `yaml:"packages"`
 	Runtimes        map[string]Scalar `yaml:"runtimes"`
 	Ports           []Scalar          `yaml:"ports"`
@@ -612,6 +614,10 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if _, err := parseCloneSync(c.CloneSync); err != nil {
+		return err
+	}
+
 	if c.Workspace != "" && !filepath.IsAbs(c.Workspace) {
 		return failure.New("workspace %q is not an absolute path", c.Workspace).
 			WithFix("workspace is a path inside the sandbox, so start it with /")
@@ -740,6 +746,7 @@ func (c *Config) validateBackendExclusions() error {
 		{"template", c.Template != "", "a nono session is a host process, not a container"},
 		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
 		{"clone", c.Clone, "a nono session works in the project itself, so there is nothing to clone into"},
+		{"clone_sync_interval", c.CloneSync != "", "a nono session works in the project itself, so there is no clone to copy out"},
 		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
 		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
 	} {
@@ -1075,4 +1082,37 @@ func SanitizeName(s string) string {
 		name = name[:MaxNameLen]
 	}
 	return strings.Trim(name, "-")
+}
+
+// A clone's work is copied out to the host on a timer. Too short and the
+// sandbox spends its time snapshotting; too long and a removed sandbox takes
+// that much work with it.
+const (
+	DefaultCloneSync = 30 * time.Second
+	MinCloneSync     = 10 * time.Second
+	MaxCloneSync     = 30 * time.Minute
+)
+
+// CloneSyncInterval is how often a clone's work is copied out to the host.
+func (c *Config) CloneSyncInterval() time.Duration {
+	if d, err := parseCloneSync(c.CloneSync); err == nil {
+		return d
+	}
+	return DefaultCloneSync
+}
+
+func parseCloneSync(value string) (time.Duration, error) {
+	if value == "" {
+		return DefaultCloneSync, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, failure.New("clone_sync_interval %q is not a length of time", value).
+			WithFix("write it like 30s or 2m")
+	}
+	if d < MinCloneSync || d > MaxCloneSync {
+		return 0, failure.New("clone_sync_interval %q is outside %s to %s", value, MinCloneSync, MaxCloneSync).
+			WithFix("pick a length of time in that range, or leave it out to use %s", DefaultCloneSync)
+	}
+	return d, nil
 }

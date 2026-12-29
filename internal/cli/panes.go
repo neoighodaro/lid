@@ -279,6 +279,7 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	if held != nil {
 		argv = session.reach(cfg, argv)
 	}
+	defer syncInBackground(a, b, cfg)()
 	return a.Launch(argv)
 }
 
