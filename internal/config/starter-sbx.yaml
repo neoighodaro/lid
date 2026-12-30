@@ -180,7 +180,8 @@ backends:
       # - gaia-my-project
 
     # MCP servers lid registers with sbx for this sandbox alone. {sandbox}
-    # becomes the sandbox's name and {project} the project's path. The command runs on your machine, outside
+    # becomes the sandbox's name, {project} the project's path and {mode}
+    # 'clone' or 'shared'. The command runs on your machine, outside
     # the sandbox, so lid asks before registering one it has not shown you.
     mcp_servers:
       # - name: myserver

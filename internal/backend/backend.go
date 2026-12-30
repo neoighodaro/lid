@@ -72,6 +72,8 @@ type Provisioned struct {
 	Stale    bool
 	Notes    []string
 	Warnings []string
+	// Unidentified says git in the sandbox does not know who the user is.
+	Unidentified bool
 }
 
 var registry = map[string]Backend{

@@ -87,16 +87,19 @@ func newGitPullCommand(a *app.App) *cobra.Command {
 	var uncommitted, yes bool
 
 	cmd := &cobra.Command{
-		Use:   "pull",
-		Short: "Move this branch forward to the commits the agent made in a clone sandbox",
-		Long: "Move this branch forward to the commits the agent made in a clone sandbox.\n\n" +
+		Use:   "pull [branch]",
+		Short: "Bring the commits the agent made in a clone sandbox into your branch",
+		Long: "Bring the commits the agent made in a clone sandbox into your branch.\n\n" +
 			"This copies the sandbox's work out first, as 'lid git sync' does, then lists the\n" +
 			"commits the branch you are on does not have, names any changed file that runs\n" +
 			"on its own or configures a tool, and asks before fast-forwarding. It never\n" +
 			"merges: a branch with commits of its own is left for you.\n\n" +
+			"Without a branch it works on the one you are on, and lists the agent's other\n" +
+			"branches that hold commits you do not have. Name one to bring it over: it is\n" +
+			"created here if you do not have it, and your working tree stays as it is.\n\n" +
 			"--uncommitted also brings what the agent has not committed, as unstaged\n" +
 			"changes. When the sandbox is gone, the last copy lid kept is used.",
-		Args: cobra.NoArgs,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, keeper, err := cloneKeeper(a)
 			if err != nil {
@@ -119,12 +122,24 @@ func newGitPullCommand(a *app.App) *cobra.Command {
 				fmt.Fprintln(a.Err, ui.RenderError(syncErr))
 			}
 
-			pending, err := backend.PendingWork(host, cfg, prefix)
+			var pending backend.Pending
+			if len(args) == 1 {
+				pending, err = backend.PendingBranch(host, cfg, prefix, args[0])
+			} else {
+				pending, err = backend.PendingWork(host, cfg, prefix)
+			}
 			if err != nil {
 				return err
 			}
+			if uncommitted && !pending.Current {
+				return failure.New("--uncommitted changes the files you have open, so it needs %s checked out", pending.Branch).
+					WithFix("run 'lid git pull %s', switch to it, then run 'lid git pull --uncommitted'", backend.ShellWord(pending.Branch))
+			}
+			if len(args) == 0 {
+				defer reportOthers(a, cfg, prefix)
+			}
 			take := len(pending.Uncommitted) > 0 && uncommitted
-			if len(pending.Commits) == 0 && !take {
+			if len(pending.Commits) == 0 && !take && !pending.New {
 				fmt.Fprintln(a.Err, ui.Err.Info.Render(pending.Branch+" already has every commit the agent made"))
 				if len(pending.Uncommitted) > 0 {
 					fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  the agent has %s it has not committed; 'lid git pull --uncommitted' brings them over", countOf(len(pending.Uncommitted), "file"))))
@@ -134,13 +149,21 @@ func newGitPullCommand(a *app.App) *cobra.Command {
 
 			describePending(a, pending, take)
 			if !yes {
-				fmt.Fprint(a.Err, ui.Err.Info.Render("Bring this into "+pending.Branch+"? [y/N] "))
+				question := "Bring this into " + pending.Branch + "? [y/N] "
+				if pending.New {
+					question = "Create " + pending.Branch + " from this? [y/N] "
+				}
+				fmt.Fprint(a.Err, ui.Err.Info.Render(question))
 				answer, entered := readAnswer(a.In)
 				if !entered {
 					fmt.Fprintln(a.Err)
 				}
 				if !isYes(answer) {
-					fmt.Fprintln(a.Err, ui.Err.Info.Render("Left "+pending.Branch+" where it was"))
+					left := "Left " + pending.Branch + " where it was"
+					if pending.New {
+						left = "Did not create " + pending.Branch
+					}
+					fmt.Fprintln(a.Err, ui.Err.Info.Render(left))
 					return nil
 				}
 			}
@@ -148,7 +171,10 @@ func newGitPullCommand(a *app.App) *cobra.Command {
 			if err := backend.PullWork(host, cfg, pending, uncommitted); err != nil {
 				return err
 			}
-			if n := len(pending.Commits); n > 0 {
+			if pending.New {
+				fmt.Fprintln(a.Err, ui.Err.Success.Render("Created "+pending.Branch))
+				fmt.Fprintln(a.Err, ui.Err.Info.Render("  'git switch "+backend.ShellWord(pending.Branch)+"' checks it out"))
+			} else if n := len(pending.Commits); n > 0 {
 				fmt.Fprintln(a.Err, ui.Err.Success.Render(fmt.Sprintf("Moved %s forward by %s", pending.Branch, countOf(n, "commit"))))
 			}
 			if take {
@@ -166,11 +192,16 @@ func newGitPullCommand(a *app.App) *cobra.Command {
 const pendingShown = 20
 
 func describePending(a *app.App, p backend.Pending, uncommitted bool) {
+	if p.New {
+		fmt.Fprintln(a.Err, ui.Err.Strong.Render(fmt.Sprintf("%s is a branch you do not have, with %s none of your branches hold", p.Branch, countOf(len(p.Commits), "commit"))))
+	}
 	if n := len(p.Commits); n > 0 {
-		fmt.Fprintln(a.Err, ui.Err.Strong.Render(fmt.Sprintf("%s the agent made that %s does not have:", countOf(n, "commit"), p.Branch)))
+		if !p.New {
+			fmt.Fprintln(a.Err, ui.Err.Strong.Render(fmt.Sprintf("%s the agent made that %s does not have:", countOf(n, "commit"), p.Branch)))
+		}
 		for i, line := range p.Commits {
 			if i == pendingShown {
-				fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  and %d more; 'git log %s..%s' lists them all", n-pendingShown, p.Branch, p.Ref)))
+				fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  and %d more; 'git log %s..%s' lists them all", n-pendingShown, backend.ShellWord(p.Base), backend.ShellWord(p.Ref))))
 				break
 			}
 			fmt.Fprintln(a.Err, "  "+line)
@@ -205,13 +236,14 @@ func reviewCommand(p backend.Pending, uncommitted bool) string {
 	if uncommitted && len(p.Uncommitted) > 0 {
 		against = p.Prefix + "/wip"
 	}
-	return "git diff " + p.Branch + " " + against
+	return "git diff " + backend.ShellWord(p.Base) + " " + backend.ShellWord(against)
 }
 
 // reportPending says, after a copy, that the agent has work the branch checked
 // out here lacks. It is a hint, so anything that stops it from telling is
 // passed over in silence.
 func reportPending(a *app.App, cfg *config.Config, prefix string) {
+	defer reportOthers(a, cfg, prefix)
 	p, err := backend.PendingWork(a.SandboxHost(), cfg, prefix)
 	if err != nil {
 		return
@@ -221,6 +253,27 @@ func reportPending(a *app.App, cfg *config.Config, prefix string) {
 	}
 	if n := len(p.Uncommitted); n > 0 {
 		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  %s changed but not committed; 'lid git pull --uncommitted' brings them over too", countOf(n, "file"))))
+	}
+}
+
+// reportOthers names the agent's branches, besides the one checked out here,
+// that hold commits the user lacks, each with the command that brings it over.
+func reportOthers(a *app.App, cfg *config.Config, prefix string) {
+	others := backend.OtherWork(a.SandboxHost(), cfg, prefix)
+	if len(others) == 0 {
+		return
+	}
+	fmt.Fprintln(a.Err, ui.Err.Info.Render("  the agent's other branches with commits you do not have:"))
+	for i, other := range others {
+		if i == pendingShown {
+			fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("    and %d more", len(others)-pendingShown)))
+			break
+		}
+		what := countOf(other.Commits, "commit")
+		if other.New {
+			what += ", a new branch"
+		}
+		fmt.Fprintln(a.Err, ui.Err.Info.Render("    lid git pull "+backend.ShellWord(other.Name)+"  ("+what+")"))
 	}
 }
 
@@ -237,11 +290,20 @@ func clonePrompt(cfg *config.Config) string {
 	return fmt.Sprintf(clonePromptText, cfg.CloneSyncInterval())
 }
 
+// identityPrompt is for a sandbox where neither the user's machine nor the
+// sandbox says who the user is.
+const identityPrompt = `# Ask who the user is before you commit
+
+Git in this sandbox has no name and email for the user, so commits would carry a made-up author. Before your first commit, ask the user which name and email to use, then set them with "git config --global user.name" and "git config --global user.email". Do not guess them.`
+
 const clonePromptText = `# You are working in a clone
 
 This project directory is a private git clone on the sandbox's own disk, not the user's copy of the project. The user cannot see your files as you edit them. Only git carries your work to them.
 
-- To hand work over, commit it on a branch, then tell the user to run "lid git pull" on their machine. It shows them your commits and moves their branch forward. Do not say work is delivered until it is committed.
+- To hand work over, commit it on a branch, then tell the user which command to run on their machine: "lid git pull" when they are on that branch, "lid git pull <branch>" for any other, including one they do not have yet. It shows them your commits, warns about files that run on their own, then moves or creates the branch. Do not have them use refs/lid/ directly, which skips that review.
+- Whenever you mention a commit or branch of yours, say where it is: only in this sandbox until they pull it. Do not say work is delivered until it is committed and they have pulled it.
+- "lid git pull" copies your latest commits out first, so never tell the user to wait for a sync or try again after one.
+- Before you say a branch is merged or safe to delete, check the user's repository and not this clone, since their branches may be behind yours: git -C /run/sandbox/source merge-base --is-ancestor <branch> <target>. If their target lacks your merge, tell them to pull it first.
 - lid copies your branches and your uncommitted changes out every %s as a safety copy. "lid git pull --uncommitted" lets the user bring uncommitted changes over, but committing is the normal way.
 - The user's repository is mounted read-only at /run/sandbox/source. To get commits they made after this sandbox was created, run "git pull /run/sandbox/source <branch>", or "git fetch /run/sandbox/source" and merge FETCH_HEAD.
 - To refresh the upstream branches the user has, run: git fetch /run/sandbox/source '+refs/remotes/origin/*:refs/remotes/origin/*'

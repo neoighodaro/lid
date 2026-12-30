@@ -120,7 +120,7 @@ sbx only, off by default, and the recommended setup: `lid init` suggests it ever
 
 What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
 
-What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone.include`](#cloneinclude) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone.include`](#cloneinclude) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) leaves through lid's refs and is handed to the next clone, never through your folder.
 
 Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
 
@@ -393,13 +393,13 @@ mcp:
 
 ### `mcp_servers.name`, `mcp_servers.command`, `mcp_servers.args`
 
-sbx only, and ignored on nono. MCP servers lid registers with sbx for this sandbox alone, so you don't have to run `sbx mcp add` yourself, and so a server can be told which sandbox is calling it. Each entry has a `name`, the `command` to run and its `args`. `{sandbox}` in an argument becomes the sandbox's name, and `{project}` the project's path. That name comes from lid on your machine, not from the agent, so the server can trust it.
+sbx only, and ignored on nono. MCP servers lid registers with sbx for this sandbox alone, so you don't have to run `sbx mcp add` yourself, and so a server can be told which sandbox is calling it. Each entry has a `name`, the `command` to run and its `args`. `{sandbox}` in an argument becomes the sandbox's name, `{project}` the project's path, and `{mode}` either `clone` or `shared`, for whether the sandbox works on its own clone or shares your copy of the project. That name comes from lid on your machine, not from the agent, so the server can trust it.
 
 ```yaml
 mcp_servers:
   - name: gaia
     command: gaia
-    args: [mcp, --confirm-on-host, --sandbox, "{sandbox}"]
+    args: [mcp, --confirm-on-host, --project-dir, "{project}", --sandbox, "{sandbox}"]
 ```
 
 When the sandbox is created, lid registers each server as `lid-<sandbox>-<name>` and gives it to the agent beside the servers in [`mcp`](#mcp). A rebuild registers it again, so an edited command takes effect then. Two sandboxes get two registrations, even with the same config. Removing a sandbox leaves its registration behind; remove it with `sbx mcp rm lid-<sandbox>-<name>`.

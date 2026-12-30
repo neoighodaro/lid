@@ -42,6 +42,9 @@ func (h *twoBackendHost) lookPath(name string) (string, error) {
 
 func (h *twoBackendHost) output(argv []string) ([]byte, error) {
 	h.probes = append(h.probes, argv)
+	if strings.Contains(argv[len(argv)-1], "git config user.email") {
+		return []byte("identified\n"), nil
+	}
 	switch strings.Join(argv, " ") {
 	case "nono --version":
 		return []byte("nono 0.74.0\n"), nil

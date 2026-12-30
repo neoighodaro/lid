@@ -254,6 +254,9 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	if workKeeper(b, cfg) != nil && config.IsClaudeAgent(cfg.Agent) {
 		prompts = append(prompts, clonePrompt(cfg))
 	}
+	if provisioned.Unidentified && config.IsClaudeAgent(cfg.Agent) {
+		prompts = append(prompts, identityPrompt)
+	}
 	if session != nil {
 		held = make(chan os.Signal, 1)
 		signal.Notify(held, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
