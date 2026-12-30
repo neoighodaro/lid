@@ -168,6 +168,7 @@ sbx is the only backend on Windows. lid runs from a normal Windows terminal and 
 - Inside the sandbox the project is at its drive letter followed by the rest of the path, with forward slashes: `C:\Users\you\app` is `/c/Users/you/app`. Shells, `on_start` scripts and `LID_PROJECT_DIR` use that path. Set [`workspace`](configuration.md#workspace) for a shorter one that is the same for everyone on the team.
 - The project has to be on a local drive. lid refuses a network path such as `\\server\share\app`.
 - The files in the sandbox are the ones in your Windows checkout, so their line endings are whatever git wrote there. If shell scripts fail in the sandbox with `\r` errors, check out the repository with `git config core.autocrlf input` (or `false`).
+- If `yarn install` fails in the sandbox with `EPERM` and `symlink`, Windows is refusing the links it creates in `node_modules/.bin`. Turn on Developer Mode in Windows Settings, restart sbx, run `lid start --rebuild`, delete `node_modules` and install again.
 - Panes and the `lid handoff` broker are not available. `lid doctor` shows them as "not on Windows".
 
 ## nono
