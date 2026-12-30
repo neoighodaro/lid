@@ -358,8 +358,21 @@ Merged into Claude Code's `settings.json` on sbx. On nono, lid merges them into 
 ```yaml
 claude:
   settings:
+    model: opus
+    effortLevel: medium
     alwaysThinkingEnabled: true
+    permissions:
+      deny:
+        - "Read(//**/.env)"
+        - "Read(//**/.env.[a-df-z]*)"
 ```
+
+On sbx, `lid init` turns two settings on, under `backends.sbx`. Delete either to get Claude Code's own behaviour back:
+
+- `disableClaudeAiConnectors: true` keeps the connectors on your claude.ai account, such as mail and chat, out of the sandbox. They work through Anthropic's servers, so `network` doesn't limit them.
+- `permissions.deny` holds `Read(//**/.env)` and `Read(//**/.env.[a-df-z]*)`, which keep Claude from opening a `.env`, `.env.local` or `.env.production` in any folder and putting your keys in its context. That includes your own copy, which a clone can read at `/run/sandbox/source`.
+
+Write a permission rule's path without quotes of its own: `Read(".env")` matches nothing, so the file stays readable. `Read(./.env)` covers only the folder Claude was started in and the ones below it, while a leading `//` starts at the root of the disk. The `[a-df-z]` skips names starting with `e`, so `.env.example` stays readable: an `allow` rule can't make an exception to a deny rule, and Claude Code doesn't read `[!e]` or `[^e]` as "not e". Other templates, such as `.env.dist` or `.env.sample`, are blocked. A deny rule stops Claude's own Read tool, not a shell command that reads the file.
 
 ### `claude.plugins.marketplaces`
 
@@ -441,7 +454,7 @@ herdr:
   panes: true
 ```
 
-It only takes effect when lid runs inside Herdr and the agent is `claude-code`. Otherwise lid notes why and starts the agent as usual. `lid doctor` shows whether it is on and whether lid is in Herdr.
+It only takes effect when lid runs inside Herdr and the agent is `claude-code`. Outside Herdr, lid starts the agent as usual and says nothing about panes. With another agent, it says that only `claude-code` can open them. `lid doctor` shows whether it is on and whether lid is in Herdr.
 
 How it works: for each session, `lid start` listens on a random localhost port behind a random token and tells the agent the address through its system prompt. The agent can only ask for a pane running a command. It can't read the pane's output, type into it or close it. To see the output, the agent writes it to a file with `tee`. lid builds the pane from the config it loaded at start, so editing `lid.yaml` mid-session doesn't change what a pane runs.
 

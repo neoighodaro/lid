@@ -179,8 +179,8 @@ func TestStartOpensNoPanesListenerOutsideHerdr(t *testing.T) {
 	if _, ok := panesPromptOf(t, h.argv); ok {
 		t.Errorf("the agent was told about panes outside Herdr: %q", h.argv)
 	}
-	if !strings.Contains(res.err, "herdr.panes is on, but lid is not running in Herdr") {
-		t.Errorf("stderr does not say why panes are off:\n%s", res.err)
+	if strings.Contains(res.err, "herdr.panes") {
+		t.Errorf("start talks about Herdr to someone who is not in it:\n%s", res.err)
 	}
 	if h.ran("policy allow network --sandbox api localhost:") {
 		t.Errorf("opened the firewall outside Herdr: %v", h.probes)
