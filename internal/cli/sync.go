@@ -389,6 +389,25 @@ func syncInBackground(a *app.App, b backend.Backend, cfg *config.Config) func() 
 	}
 }
 
+// warnCloneBehind says when the branch checked out here has commits the
+// clone's lacks. Nothing carries them over on its own, and an agent building
+// on the old commits leaves two branches 'lid git pull' cannot fast-forward.
+func warnCloneBehind(a *app.App, b backend.Backend, cfg *config.Config) {
+	drifter, ok := b.(backend.Drifter)
+	if !ok {
+		return
+	}
+	d, ok := drifter.BranchDrift(a.SandboxHost(), cfg)
+	if !ok || d.Behind == 0 {
+		return
+	}
+	fmt.Fprintln(a.Err, ui.Err.Warn.Render(fmt.Sprintf("The clone's %s is %s behind yours", d.Branch, countOf(d.Behind, "commit"))))
+	if d.Ahead > 0 {
+		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  it also has %s you do not, so 'lid git pull' will refuse until the agent merges yours", countOf(d.Ahead, "commit"))))
+	}
+	fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  tell the agent: \"update your %s branch from /run/sandbox/source\"", d.Branch)))
+}
+
 // saveWorkBeforeReplace copies a clone sandbox's work out before the sandbox
 // is replaced, and reports whether that worked. A sandbox that works in the
 // project folder has nothing to lose, so it counts as saved.

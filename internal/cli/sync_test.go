@@ -464,3 +464,26 @@ func TestGitPullWillNotBringUncommittedChangesOntoABranchThatIsNotOpen(t *testin
 		t.Errorf("err = %v, want it to say the branch must be checked out", err)
 	}
 }
+
+func TestStartSaysWhenTheCloneIsBehindTheUsersBranch(t *testing.T) {
+	for drift, want := range map[string][]string{
+		"0\t3": {"The clone's main is 3 commits behind yours", "update your main branch from /run/sandbox/source"},
+		"2\t1": {"1 commit behind yours", "2 commits you do not", "will refuse"},
+		"2\t0": nil,
+		"":     nil,
+	} {
+		dir, _ := pullProject(t)
+		h := &sbxStartHost{sandbox: "api", settings: "{}", realGit: true, drift: drift}
+
+		res := runSbxStart(t, dir, h, "start")
+
+		if len(want) == 0 && strings.Contains(res.err, "behind yours") {
+			t.Errorf("drift %q: warned about a clone that is not behind:\n%s", drift, res.err)
+		}
+		for _, line := range want {
+			if !strings.Contains(res.err, line) {
+				t.Errorf("drift %q: does not say %q:\n%s", drift, line, res.err)
+			}
+		}
+	}
+}
