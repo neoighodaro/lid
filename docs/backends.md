@@ -69,6 +69,15 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 - `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote. lid also copies the work into your repository as it goes. See [Keeping a clone's work safe](#keeping-a-clones-work-safe).
 - With [`herdr.panes`](configuration.md#herdrpanes), the sandbox reaches lid's pane listener through `host.docker.internal`, using a network rule lid adds for the session and removes afterwards.
 
+### Who the agent's commits are from
+
+A sandbox doesn't see your git config, so git in it would make up an author such as `agent@<name>.docker.internal`. On every `lid start` and `lid shell`, lid reads the `user.name` and `user.email` git uses for the project on your machine and sets them in the sandbox, with or without `clone`. The agent can therefore read them.
+
+- A name or email already set in the sandbox is kept. To change one later, run `git config --global user.email <email>` in `lid shell`.
+- When neither your machine nor the sandbox has them, the Claude agent is told to ask you before its first commit.
+- Commits made before the identity was set keep their old author.
+- Signing keys are not shared, so the agent's commits are unsigned.
+
 ### Keeping a clone's work safe
 
 With [`clone: true`](configuration.md#clone-cloneenabled) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:
@@ -97,17 +106,19 @@ git switch -c rescued refs/lid/api/20261229-101500/wip      # its last state, un
 
 ### Bringing the agent's work into your branch
 
-The copies above are a safety net, and they leave your branches alone. To take the agent's commits, run `lid git pull` on the branch that should receive them:
+The copies above are a safety net, and they leave your branches alone. To take the agent's commits, run `lid git pull` on the branch that should receive them, or `lid git pull <branch>` for one you don't have checked out:
 
 - It copies the work out first, then lists the commits your branch does not have.
 - It names any changed file your machine runs or obeys without being asked, such as a `Makefile`, `package.json`, `.envrc`, editor and CI configuration, or lid's own config. Read those before running anything.
 - It asks, then fast-forwards. It never merges: when your branch has commits of its own, it stops and leaves the merge to you. `--yes` skips the question.
 - `--uncommitted` also makes your working tree match what the agent has not committed, as unstaged changes. It refuses when your working tree has changes of its own, or when one of your untracked files would be overwritten.
 - When the sandbox is gone, it uses the last copy lid kept.
+- Without a branch name, it also lists the agent's other branches that hold commits you don't have, each with the command that brings it over.
+- With a branch name, it shows the same review, then fast-forwards that branch, or creates it when you don't have it. Your working tree and the branch you are on stay as they are. A branch checked out in another worktree is refused.
 
-lid never does this on its own. The agent's code reaches your folder only when you bring it, so that you can look first. When a session ends, lid says how many commits and uncommitted files are waiting.
+lid never does this on its own. The agent's code reaches your folder only when you bring it, so that you can look first. When a session ends, lid says how many commits and uncommitted files are waiting, and on which other branches.
 
-With the Claude agent, lid also tells the agent that it works in a clone: that you can't see its files, that it should commit and ask you to run `lid git pull`, and that your repository is readable at `/run/sandbox/source` for your newer commits and for ignored files such as `.env`.
+With the Claude agent, lid also tells the agent that it works in a clone: that you can't see its files, that it should commit and give you the `lid git pull` command for that branch, that it should say when work is still only in the sandbox, that it should check your repository before calling a branch merged, and that your repository is readable at `/run/sandbox/source` for your newer commits and for ignored files such as `.env`.
 
 What this can't save:
 

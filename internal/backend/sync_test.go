@@ -585,3 +585,128 @@ func TestPruneSyncedWorkKeepsMemoryUntilALaterSandboxHasTakenIt(t *testing.T) {
 		}
 	})
 }
+
+// branchedRepo adds to pulledRepo what an agent working on several branches
+// leaves: one the host lacks, one the host has further back, one merged
+// already, and one whose name a shell would act on.
+func branchedRepo(t *testing.T) (dir string, cfg *config.Config, prefix string) {
+	t.Helper()
+	dir, cfg, prefix = pulledRepo(t)
+	base := gitIn(t, dir, "rev-parse", "main")
+	tip := gitIn(t, dir, "rev-parse", prefix+"/heads/main")
+	feature := gitIn(t, dir, "commit-tree", tip+"^{tree}", "-p", base, "-m", "agent: start the feature")
+	gitIn(t, dir, "update-ref", prefix+"/heads/feature", feature)
+	gitIn(t, dir, "update-ref", prefix+"/heads/behind", tip)
+	gitIn(t, dir, "update-ref", prefix+"/heads/merged", base)
+	gitIn(t, dir, "update-ref", prefix+"/heads/x;$(id)", feature)
+	gitIn(t, dir, "branch", "behind", base)
+	return dir, cfg, prefix
+}
+
+func TestOtherWorkNamesBranchesTheUserLacksCommitsFrom(t *testing.T) {
+	_, cfg, prefix := branchedRepo(t)
+
+	got := map[string]BranchWork{}
+	for _, work := range OtherWork(Host{}, cfg, prefix) {
+		got[work.Name] = work
+	}
+
+	if len(got) != 3 {
+		t.Errorf("got %v, want feature, behind and the oddly named one", got)
+	}
+	if w := got["feature"]; !w.New || w.Commits != 1 {
+		t.Errorf("feature = %+v, want a new branch with one commit", w)
+	}
+	if w := got["behind"]; w.New || w.Commits != 2 {
+		t.Errorf("behind = %+v, want an existing branch lacking two commits", w)
+	}
+}
+
+func TestPullingABranchTheUserLacksReviewsItThenCreatesIt(t *testing.T) {
+	dir, cfg, prefix := branchedRepo(t)
+
+	p, err := PendingBranch(Host{}, cfg, prefix, "feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.New || p.Current || len(p.Commits) != 1 {
+		t.Errorf("pending = %+v, want a new branch with one commit", p)
+	}
+	if len(p.Risky) != 1 || p.Risky[0] != "Makefile" {
+		t.Errorf("risky = %v, want the Makefile the branch adds", p.Risky)
+	}
+	if err := PullWork(Host{}, cfg, p, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := gitIn(t, dir, "rev-parse", "feature"); got != p.Tip {
+		t.Errorf("feature is at %s, want %s", got, p.Tip)
+	}
+	if got := gitIn(t, dir, "symbolic-ref", "--short", "HEAD"); got != "main" {
+		t.Errorf("pulling another branch checked out %s", got)
+	}
+	if status := gitIn(t, dir, "status", "--porcelain"); status != "" {
+		t.Errorf("pulling another branch touched the working tree:\n%s", status)
+	}
+}
+
+func TestPullingABranchThatIsNotCheckedOutOnlyFastForwardsIt(t *testing.T) {
+	dir, cfg, prefix := branchedRepo(t)
+	p, err := PendingBranch(Host{}, cfg, prefix, "behind")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PullWork(Host{}, cfg, p, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitIn(t, dir, "rev-parse", "behind"); got != p.Tip {
+		t.Errorf("behind is at %s, want %s", got, p.Tip)
+	}
+
+	own := gitIn(t, dir, "commit-tree", "main^{tree}", "-p", "main", "-m", "the user's own")
+	gitIn(t, dir, "update-ref", "refs/heads/behind", own)
+	if err := PullWork(Host{}, cfg, p, false); err == nil {
+		t.Error("moved a branch holding a commit of the user's own")
+	}
+	if got := gitIn(t, dir, "rev-parse", "behind"); got != own {
+		t.Errorf("the user's commit is gone from the branch: %s", got)
+	}
+}
+
+func TestPullingABranchCheckedOutInAnotherWorktreeIsRefused(t *testing.T) {
+	dir, cfg, prefix := branchedRepo(t)
+	gitIn(t, dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "wt"), "behind")
+	before := gitIn(t, dir, "rev-parse", "behind")
+
+	p, err := PendingBranch(Host{}, cfg, prefix, "behind")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PullWork(Host{}, cfg, p, false); err == nil {
+		t.Error("moved a branch under another worktree")
+	}
+	if got := gitIn(t, dir, "rev-parse", "behind"); got != before {
+		t.Errorf("behind moved to %s", got)
+	}
+}
+
+func TestPendingBranchRefusesWhatIsNotABranchName(t *testing.T) {
+	_, cfg, prefix := branchedRepo(t)
+	for _, name := range []string{"-f", "../wip", "main^", "a..b", ""} {
+		if _, err := PendingBranch(Host{}, cfg, prefix, name); err == nil {
+			t.Errorf("%q was taken as a branch", name)
+		}
+	}
+}
+
+func TestShellWordQuotesWhatAShellWouldActOn(t *testing.T) {
+	for in, want := range map[string]string{
+		"feature/a-b": "feature/a-b",
+		"x;$(id)":     "'x;$(id)'",
+		"a'b":         `'a'\''b'`,
+	} {
+		if got := ShellWord(in); got != want {
+			t.Errorf("ShellWord(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

@@ -141,5 +141,13 @@ func provisionSandbox(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *co
 		fmt.Fprintln(a.Err, ui.Err.Warn.Render(err.Error()))
 	}
 
+	if identifier, ok := b.(backend.Identifier); ok {
+		identified, err := identifier.ShareIdentity(a.SandboxHost(), cfg)
+		if err != nil {
+			fmt.Fprintln(a.Err, ui.Err.Warn.Render(err.Error()))
+		}
+		provisioned.Unidentified = !identified
+	}
+
 	return provisioned, nil
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -347,7 +348,7 @@ func TestStartTellsTheAgentItWorksInAClone(t *testing.T) {
 	runSbxStart(t, dir, h, "start")
 
 	prompt := agentPrompt(h.argv)
-	for _, want := range []string{"private git clone", "lid git pull", "/run/sandbox/source", ".env", "Do not push"} {
+	for _, want := range []string{"private git clone", "lid git pull", "lid git pull <branch>", "safe to delete", "/run/sandbox/source", ".env", "Do not push"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the agent is not told %q:\n%s", want, prompt)
 		}
@@ -373,6 +374,7 @@ func TestTheReviewCommandComparesAgainstTheSnapshotWhenUncommittedWorkIsComing(t
 	p := backend.Pending{
 		Prefix:      "refs/lid/api/20261229-101500",
 		Branch:      "main",
+		Base:        "main",
 		Ref:         "refs/lid/api/20261229-101500/heads/main",
 		Uncommitted: []string{"M lid.yaml"},
 	}
@@ -382,5 +384,83 @@ func TestTheReviewCommandComparesAgainstTheSnapshotWhenUncommittedWorkIsComing(t
 	}
 	if got, want := reviewCommand(p, false), "git diff main refs/lid/api/20261229-101500/heads/main"; got != want {
 		t.Errorf("for commits alone the command is %q, want %q", got, want)
+	}
+}
+
+func TestTheAgentAsksForAnIdentityOnlyWhenThereIsNone(t *testing.T) {
+	for _, identified := range []bool{true, false} {
+		dir := t.TempDir()
+		write(t, dir, "lid.yaml", "name: api\n")
+		h := &sbxStartHost{sandbox: "api", settings: "{}", noIdentity: !identified}
+
+		runSbxStart(t, dir, h, "start")
+
+		if asks := strings.Contains(agentPrompt(h.argv), "ask the user which name and email"); asks == identified {
+			t.Errorf("identified %v, but the agent told to ask = %v", identified, asks)
+		}
+	}
+}
+
+// pullProject is a real repository whose sandbox is gone, so 'lid git pull'
+// works from the copy lid kept: a feature branch the user does not have.
+func pullProject(t *testing.T) (string, func(...string) string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := cloneProject(t)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	git("update-ref", syncedPrefix+"/heads/main", "main")
+	git("update-ref", syncedPrefix+"/heads/feature", git("commit-tree", "main^{tree}", "-p", "main", "-m", "agent: a feature"))
+	return dir, git
+}
+
+func TestGitPullNamesTheAgentsOtherBranchesAndBringsOneOverByName(t *testing.T) {
+	dir, git := pullProject(t)
+	h := &sbxStartHost{sandbox: "other", settings: "{}", realGit: true}
+
+	res := runSbxStart(t, dir, h, "git", "pull")
+	if !strings.Contains(res.err, "lid git pull feature  (1 commit, a new branch)") {
+		t.Errorf("nothing says the agent has another branch:\n%s", res.err)
+	}
+
+	h.stdin = strings.NewReader("n\n")
+	runSbxStart(t, dir, h, "git", "pull", "feature")
+	if got := git("for-each-ref", "refs/heads/feature"); got != "" {
+		t.Fatalf("created the branch on a no: %s", got)
+	}
+
+	h.stdin = strings.NewReader("y\n")
+	res = runSbxStart(t, dir, h, "git", "pull", "feature")
+	if git("rev-parse", "feature") != git("rev-parse", syncedPrefix+"/heads/feature") {
+		t.Errorf("feature is not at the agent's commit")
+	}
+	if !strings.Contains(res.err, "agent: a feature") || !strings.Contains(res.err, "Created feature") {
+		t.Errorf("the commits were not shown, or the branch not announced:\n%s", res.err)
+	}
+
+	if res = runSbxStart(t, dir, h, "git", "pull"); strings.Contains(res.err, "lid git pull feature") {
+		t.Errorf("still offers a branch the user has:\n%s", res.err)
+	}
+}
+
+func TestGitPullWillNotBringUncommittedChangesOntoABranchThatIsNotOpen(t *testing.T) {
+	dir, _ := pullProject(t)
+	h := &sbxStartHost{sandbox: "other", settings: "{}", realGit: true}
+
+	_, err := runSbxStartErr(t, dir, h, "git", "pull", "feature", "--uncommitted")
+
+	if err == nil || !strings.Contains(err.Error(), "checked out") {
+		t.Errorf("err = %v, want it to say the branch must be checked out", err)
 	}
 }

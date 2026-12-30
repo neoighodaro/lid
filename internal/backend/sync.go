@@ -153,7 +153,7 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 	}
 
 	kept := func(commit string) bool {
-		out, err := git("rev-list", "-n", "1", commit, "--not", "--branches", "--exclude=sandbox-*/*", "--remotes")
+		out, err := git(append([]string{"rev-list", "-n", "1", commit}, notTheUsers...)...)
 		return err == nil && out == ""
 	}
 	// Memory is in no branch, so it is spent in another way: a later sandbox
