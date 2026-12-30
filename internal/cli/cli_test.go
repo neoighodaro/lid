@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1082,8 +1083,12 @@ type sbxStartHost struct {
 	mcp          string
 	hang         chan struct{}
 	noRemote     bool
-	probes       [][]string
-	argv         []string
+	// noIdentity says git in the sandbox does not know the user; realGit runs git on
+	// the host for real.
+	noIdentity bool
+	realGit    bool
+	probes     [][]string
+	argv       []string
 
 	mu       sync.Mutex
 	onAttach func(argv []string) error
@@ -1183,6 +1188,13 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 			return []byte("fatal: not a git repository\n"), errors.New("exit status 128")
 		}
 		return []byte("20261229-101500\n"), nil
+	case strings.Contains(line, "git config user.email"):
+		if h.noIdentity {
+			return nil, nil
+		}
+		return []byte("identified\n"), nil
+	case argv[0] == "git" && h.realGit:
+		return exec.Command(argv[0], argv[1:]...).CombinedOutput()
 	case argv[0] == "git" && h.noRemote:
 		return []byte("fatal: 'sandbox-api' does not appear to be a git repository\n"), errors.New("exit status 128")
 	case strings.Contains(line, ".claude/projects/"):

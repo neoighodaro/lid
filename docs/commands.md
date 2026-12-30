@@ -54,18 +54,22 @@ lid git
 
 ## lid git pull
 
-Move this branch forward to the commits the agent made in a clone sandbox.
+Bring the commits the agent made in a clone sandbox into your branch.
 
 This copies the sandbox's work out first, as 'lid git sync' does, then lists the
 commits the branch you are on does not have, names any changed file that runs
 on its own or configures a tool, and asks before fast-forwarding. It never
 merges: a branch with commits of its own is left for you.
 
+Without a branch it works on the one you are on, and lists the agent's other
+branches that hold commits you do not have. Name one to bring it over: it is
+created here if you do not have it, and your working tree stays as it is.
+
 --uncommitted also brings what the agent has not committed, as unstaged
 changes. When the sandbox is gone, the last copy lid kept is used.
 
 ```
-lid git pull [flags]
+lid git pull [branch] [flags]
 ```
 
 ```

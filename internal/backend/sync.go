@@ -10,6 +10,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/template"
 )
 
 // WorkKeeper is a backend whose sandbox can hold the only copy of the agent's
@@ -37,6 +38,7 @@ var syncInstance = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 const (
 	syncInstanceFile = "$HOME/.lid-sync-id"
 	syncSnapshotRef  = "refs/lid/wip"
+	syncMemoryRef    = "refs/lid/memory"
 
 	// syncNotAClone is what a sandbox answers when it was created sharing the
 	// project folder: the config can say clone before the sandbox is rebuilt
@@ -93,6 +95,10 @@ func (b sbx) SyncWork(h Host, cfg *config.Config) (string, error) {
 		return prefix, failure.New("the agent's commits are in %s, but its uncommitted changes could not be fetched: %s", prefix, syncWhy(out, err)).
 			WithFix("have the agent commit its work, then run 'lid git sync'")
 	}
+	if out, err := fetch("+" + syncMemoryRef + ":" + prefix + "/memory"); err != nil {
+		return prefix, failure.New("the agent's work is in %s, but its retained memory could not be fetched: %s", prefix, syncWhy(out, err)).
+			WithFix("run 'lid git sync' again before replacing the sandbox")
+	}
 	return prefix, nil
 }
 
@@ -131,19 +137,38 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 		return nil
 	}
 	copies := map[string][]string{}
+	newestMemory := ""
 	for _, ref := range strings.Fields(listed) {
-		instance, _, _ := strings.Cut(strings.TrimPrefix(ref, base), "/")
-		if !strings.HasPrefix(ref, base) || !syncInstance.MatchString(instance) || base+instance == current {
+		instance, rest, _ := strings.Cut(strings.TrimPrefix(ref, base), "/")
+		if !strings.HasPrefix(ref, base) || !syncInstance.MatchString(instance) {
+			continue
+		}
+		if rest == "memory" && instance > newestMemory {
+			newestMemory = instance
+		}
+		if base+instance == current {
 			continue
 		}
 		copies[base+instance] = append(copies[base+instance], ref)
 	}
 
 	kept := func(commit string) bool {
-		out, err := git("rev-list", "-n", "1", commit, "--not", "--branches", "--exclude=sandbox-*/*", "--remotes")
+		out, err := git(append([]string{"rev-list", "-n", "1", commit}, notTheUsers...)...)
 		return err == nil && out == ""
 	}
+	// Memory is in no branch, so it is spent in another way: a later sandbox
+	// took it over when it was made, or there was none to take.
+	spentMemory := func(ref string) bool {
+		if strings.TrimSuffix(strings.TrimPrefix(ref, base), "/memory") < newestMemory {
+			return true
+		}
+		names, err := git("ls-tree", "--name-only", ref)
+		return err == nil && names == ""
+	}
 	redundant := func(ref string) bool {
+		if strings.HasSuffix(ref, "/memory") {
+			return spentMemory(ref)
+		}
 		if !strings.HasSuffix(ref, "/wip") {
 			return kept(ref)
 		}
@@ -154,8 +179,17 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 
 	var removed []string
 	for prefix, refs := range copies {
-		all := true
+		var work []string
+		memory := ""
 		for _, ref := range refs {
+			if ref == prefix+"/memory" {
+				memory = ref
+			} else {
+				work = append(work, ref)
+			}
+		}
+		all := true
+		for _, ref := range work {
 			if !redundant(ref) {
 				all = false
 				break
@@ -165,7 +199,14 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 			continue
 		}
 		deleted := true
-		for _, ref := range refs {
+		if memory != "" {
+			if redundant(memory) {
+				work = append(work, memory)
+			} else {
+				deleted = false
+			}
+		}
+		for _, ref := range work {
 			if _, err := git("update-ref", "-d", ref); err != nil {
 				deleted = false
 			}
@@ -185,17 +226,34 @@ func PruneSyncedWork(h Host, cfg *config.Config, current string) []string {
 // stat cache, so only files that changed are read again. The ref is moved,
 // never added to, so earlier snapshots become unreachable and git's own
 // housekeeping collects them.
+//
+// Retained memory gets a ref too. Git ignores its folder, so the working tree
+// snapshot never holds it. A sandbox with nothing retained says so with an
+// empty tree, which is how the host learns that an earlier sandbox's memory
+// was restored and need not be offered again.
 func sbxSnapshotScript(cfg *config.Config) string {
 	return fmt.Sprintf(`set -e
 [ -d /run/sandbox/source ] || { echo %s; exit 0; }
 cd %q
 id_file=%q
 [ -s "$id_file" ] || date -u +%%Y%%m%%d-%%H%%M%%S > "$id_file"
+dir=$(git rev-parse --absolute-git-dir)
+find "$dir" -maxdepth 1 -name 'lid-sync-index.*' -mmin +10 -delete 2>/dev/null || true
+index=$(mktemp "$dir/lid-sync-index.XXXXXX")
+kept=$(mktemp "$dir/lid-sync-index.XXXXXX")
+trap 'rm -f "$index" "$index.lock" "$kept" "$kept.lock"' EXIT
+rm -f "$kept"
+saved=%q
+if [ -d "$saved" ] && [ ! -L "$saved" ]; then
+  (cd "$saved" && GIT_DIR="$dir" GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$kept" git add -A -f . >/dev/null 2>&1)
+fi
+tree=$(GIT_INDEX_FILE="$kept" git write-tree)
+ref=%q
+if [ "$(git rev-parse -q --verify "$ref^{tree}" || true)" != "$tree" ]; then
+  commit=$(git -c user.name=lid -c user.email=lid@localhost commit-tree "$tree" -m "lid: retained memory")
+  git update-ref "$ref" "$commit"
+fi
 if head=$(git rev-parse -q --verify HEAD^{commit}); then
-  dir=$(git rev-parse --absolute-git-dir)
-  find "$dir" -maxdepth 1 -name 'lid-sync-index.*' -mmin +10 -delete 2>/dev/null || true
-  index=$(mktemp "$dir/lid-sync-index.XXXXXX")
-  trap 'rm -f "$index" "$index.lock"' EXIT
   if [ -f "$dir/index" ]; then cp "$dir/index" "$index"; else rm -f "$index"; fi
   export GIT_INDEX_FILE="$index"
   [ -f "$index" ] || git read-tree "$head"
@@ -209,7 +267,44 @@ if head=$(git rev-parse -q --verify HEAD^{commit}); then
   fi
 fi
 cat "$id_file"
-`, syncNotAClone, mountedDir(cfg), syncInstanceFile, syncSnapshotRef)
+`, syncNotAClone, mountedDir(cfg), syncInstanceFile, savedMemoryDir, syncMemoryRef, syncSnapshotRef)
+}
+
+// savedMemoryDir is where lid-memory retains memory, relative to the project.
+var savedMemoryDir = strings.TrimSuffix(template.MemoryIgnore, "/")
+
+// sbxRestoreMemoryScript puts the memory the last clone retained into a new
+// one, where the agent's own restore finds it. It reads the newest memory ref
+// from the read-only mount of the host's repository, so nothing is sent from
+// the host and nothing lands in the user's working folder. It runs once, when
+// the sandbox is made: after that the folder is the agent's to keep or clear.
+// Whatever goes wrong, the sandbox still starts.
+func sbxRestoreMemoryScript(cfg *config.Config) string {
+	return fmt.Sprintf(`src=%s
+[ -d "$src" ] || exit 0
+cd %q || exit 0
+saved=%q
+[ -e "$saved" ] && exit 0
+from() { git -c safe.directory='*' -C "$src" "$@"; }
+ref=$(from for-each-ref --format='%%(refname)' %q 2>/dev/null |
+  grep -E '^%s[0-9]{8}-[0-9]{6}/memory$' | LC_ALL=C sort | tail -n 1)
+[ -n "$ref" ] || exit 0
+[ -n "$(from ls-tree --name-only "$ref" 2>/dev/null)" ] || exit 0
+tmp="$saved.tmp.$$"
+rm -rf "$tmp"
+mkdir -p "$tmp" || exit 0
+if from archive --format=tar "$ref" | tar -xf - -C "$tmp"; then
+  find "$tmp" ! -type f ! -type d -delete 2>/dev/null
+  mv "$tmp" "$saved"
+  git check-ignore -q "$saved/MEMORY.md" 2>/dev/null ||
+    printf '%%s/\n' "$saved" >> "$(git rev-parse --git-path info/exclude)"
+  echo "put the memory an earlier sandbox retained into $saved"
+else
+  rm -rf "$tmp"
+  echo "could not read the memory an earlier sandbox retained from $ref" >&2
+fi
+exit 0
+`, shellQuote(sbxSource), mountedDir(cfg), savedMemoryDir, syncRefs(cfg)+"*/memory", regexp.QuoteMeta(syncRefs(cfg)))
 }
 
 func lastLine(s string) string {

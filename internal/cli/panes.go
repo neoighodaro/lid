@@ -41,15 +41,12 @@ Only open a pane when the user asks for one.`
 const panesUnsupported = "panes are not supported on Windows"
 
 func panesWanted(a *app.App, cfg *config.Config) bool {
-	if !cfg.Herdr.Panes {
+	if !cfg.Herdr.Panes || a.Herdr.TerminalID == "" {
 		return false
 	}
 	switch {
 	case hostos.IsWindows():
 		fmt.Fprintln(a.Err, ui.Err.Info.Render("herdr.panes is on, but "+panesUnsupported))
-		return false
-	case a.Herdr.TerminalID == "":
-		fmt.Fprintln(a.Err, ui.Err.Info.Render("herdr.panes is on, but lid is not running in Herdr"))
 		return false
 	case !config.IsClaudeAgent(cfg.Agent):
 		fmt.Fprintln(a.Err, ui.Err.Warn.Render("herdr.panes is on, but the agent is "+cfg.Agent+" and only claude-code can open panes"))
@@ -258,6 +255,9 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	var prompts []string
 	if workKeeper(b, cfg) != nil && config.IsClaudeAgent(cfg.Agent) {
 		prompts = append(prompts, clonePrompt(cfg))
+	}
+	if provisioned.Unidentified && config.IsClaudeAgent(cfg.Agent) {
+		prompts = append(prompts, identityPrompt)
 	}
 	if session != nil {
 		held = make(chan os.Signal, 1)

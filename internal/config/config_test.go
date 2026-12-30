@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1242,6 +1243,37 @@ func TestStarterLoadsForEveryBackendAndKeepsBackendKeysInSections(t *testing.T) 
 			if cfg.Backend != active {
 				t.Errorf("the %s starter loaded for %s as %s", starter, active, cfg.Backend)
 			}
+		}
+	}
+}
+
+func TestStarterKeepsConnectorsAndEnvOutOfTheAgentsReachOnSbxOnly(t *testing.T) {
+	for _, starter := range Backends {
+		body, err := Starter(StarterOptions{Name: "probe", Backend: starter})
+		if err != nil {
+			t.Fatalf("Starter(%s): %v", starter, err)
+		}
+		body = strings.Replace(body, "    # alwaysThinkingEnabled: true\n", "    permissions:\n      deny: [\"Read(./mine)\"]\n", 1)
+		dir := t.TempDir()
+		write(t, dir, "lid.yaml", body)
+
+		cfg, err := LoadFor(dir, "", BackendSbx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Claude.Settings["disableClaudeAiConnectors"] != true {
+			t.Errorf("the %s starter leaves claude.ai connectors on for sbx: %v", starter, cfg.Claude.Settings)
+		}
+		if got := fmt.Sprint(cfg.Claude.Settings["permissions"]); !strings.Contains(got, "Read(//**/.env)") || !strings.Contains(got, "Read(//**/.env.[a-df-z]*)") || !strings.Contains(got, "Read(./mine)") {
+			t.Errorf("the %s starter's deny rules = %s, want .env beside the user's own", starter, got)
+		}
+
+		cfg, err = LoadFor(dir, "", BackendNono)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, set := cfg.Claude.Settings["disableClaudeAiConnectors"]; set {
+			t.Errorf("the %s starter changes connectors on nono, where Claude is the user's own", starter)
 		}
 	}
 }

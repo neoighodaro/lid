@@ -456,6 +456,9 @@ func sbxSteps(cfg *config.Config) [][]string {
 	if cfg.Clone.Enabled && len(cfg.Clone.Include) > 0 {
 		steps = append(steps, sbxSelfArgv(cfg, sbxCloneFilesScript(cfg)))
 	}
+	if cfg.Clone.Enabled && config.IsClaudeAgent(cfg.Agent) {
+		steps = append(steps, sbxSelfArgv(cfg, sbxRestoreMemoryScript(cfg)))
+	}
 
 	if cfg.Workspace != "" {
 		link := fmt.Sprintf("mkdir -p %q && ln -sfn %q %q", path.Dir(cfg.Workspace), mountedDir(cfg), cfg.Workspace)

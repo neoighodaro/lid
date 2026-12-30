@@ -156,3 +156,27 @@ func TestSbxSkipsAnExtraWorkspaceWrittenForAnotherSystem(t *testing.T) {
 		t.Errorf("mounts = %q, missing = %q; want the Unix path skipped and named", mounts, missing)
 	}
 }
+
+func TestMemoryAndIdentityScriptsUseTheSandboxPathOnWindows(t *testing.T) {
+	cfg := windowsCfg(t, "name: api\n")
+	var identity string
+	h := Host{Output: func(argv []string) ([]byte, error) {
+		if argv[0] == "sbx" {
+			identity = argv[len(argv)-1]
+		}
+		return nil, nil
+	}}
+	if _, err := (sbx{}).ShareIdentity(h, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, script := range map[string]string{
+		"snapshot": sbxSnapshotScript(cfg),
+		"restore":  sbxRestoreMemoryScript(cfg),
+		"identity": identity,
+	} {
+		if !strings.Contains(script, mappedProject) || strings.Contains(script, `C:\`) {
+			t.Errorf("the %s script does not work in %q:\n%s", name, mappedProject, script)
+		}
+	}
+}
