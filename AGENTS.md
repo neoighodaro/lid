@@ -20,7 +20,7 @@
 - When a command fails because you are sandboxed, ask the user to run it on their host and paste the output back — do not assume the command is broken
 
 # Releasing
-- Pushing a `v*` tag runs `.github/workflows/release.yml`: tests, `make assets`, then a GitHub release with the tarballs and `checksums.txt` that `lid update` downloads
+- Pushing a `v*` tag runs `.github/workflows/release.yml`: tests, `make assets`, then a GitHub release with the tarballs, the Windows zip and `checksums.txt` that `lid update` downloads
 - Only tag when the user asks
 
 # Building
@@ -31,6 +31,7 @@
 - Do NOT rely on `go build ./...` to test changes — it only compile-checks and discards the binary, so the installed binary stays stale
 - NEVER run `make build` or `make install` inside an sbx sandbox (`LID_BACKEND=sbx`): it is Linux, so the binary cannot run on the user's Mac. Both refuse there.
 - Under nono (`LID_BACKEND=nono`) you are on the Mac, so `make build` works and writes a usable `./lid`. `make install` still fails there: `~/Developer/bin` is on the host PATH, so nono must never be granted write on it. Ask the user to run `make install` on the host
+- `make windows` cross-compiles `dist/lid-windows-amd64.exe` for testing on a Windows PC; it is safe inside the sandbox too
 - To build inside an sbx sandbox, run `make mac-arm64` — it cross-compiles to `dist/lid-darwin-arm64`, stamps version/commit/date via ldflags, and is safe from inside the sandbox because it never touches `./lid`. `make mac` builds arm64 and amd64 together.
 - Go's internal linker emits an ad-hoc code signature for darwin/arm64 even when cross-compiling from Linux, so `dist/lid-darwin-arm64` executes on Apple Silicon as-is. Leave it in `dist/` and tell the user to run `make install` on the host — the sbx prohibition above still stands.
 - Keep the dependency tree cgo-free: a cgo dependency breaks `make mac-arm64` from the sandbox, since there is no macOS toolchain here.

@@ -102,6 +102,9 @@ func (c *Client) Download(ctx context.Context, url string) ([]byte, error) {
 }
 
 func AssetName(version, goos, goarch string) string {
+	if goos == "windows" {
+		return fmt.Sprintf("lid-%s-%s-%s.zip", version, goos, goarch)
+	}
 	return fmt.Sprintf("lid-%s-%s-%s.tar.gz", version, goos, goarch)
 }
 

@@ -3,7 +3,6 @@ package update
 import (
 	"context"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
@@ -31,17 +30,17 @@ func Spawn(executable string) error {
 	return cmd.Process.Release()
 }
 
-// checkCommand builds the background check. It runs from the root rather than
-// from the project, because it outlives the shell that started it and reads
+// checkCommand builds the background check. It runs from an idle directory
+// rather than from the project, because it outlives the shell that started it and reads
 // nothing relative: a directory it held would pin that directory against
 // removal, and would stop answering altogether once a sandbox dropped it from
 // the cache backing its shared mount.
 func checkCommand(executable string) *exec.Cmd {
 	cmd := exec.Command(executable, CheckCommand)
-	cmd.Dir = "/"
+	cmd.Dir = idleDir()
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	return cmd
 }

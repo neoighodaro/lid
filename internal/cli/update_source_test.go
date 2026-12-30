@@ -2,6 +2,7 @@ package cli
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -21,20 +22,9 @@ import (
 
 func fakeRelease(t *testing.T, tag string, binary []byte) *httptest.Server {
 	t.Helper()
-	var tgz bytes.Buffer
-	gz := gzip.NewWriter(&tgz)
-	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "lid", Mode: 0o755, Size: int64(len(binary)), Typeflag: tar.TypeReg}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tw.Write(binary); err != nil {
-		t.Fatal(err)
-	}
-	tw.Close()
-	gz.Close()
-
 	asset := update.AssetName(tag, runtime.GOOS, runtime.GOARCH)
-	sum := sha256.Sum256(tgz.Bytes())
+	archive := releaseArchive(t, asset, binary)
+	sum := sha256.Sum256(archive)
 	checksums := hex.EncodeToString(sum[:]) + "  " + asset + "\n"
 
 	var srv *httptest.Server
@@ -46,7 +36,7 @@ func fakeRelease(t *testing.T, tag string, binary []byte) *httptest.Server {
 				{Name: "checksums.txt", URL: srv.URL + "/checksums"},
 			}})
 		case "/asset":
-			_, _ = w.Write(tgz.Bytes())
+			_, _ = w.Write(archive)
 		case "/checksums":
 			_, _ = w.Write([]byte(checksums))
 		default:
@@ -112,6 +102,36 @@ func TestUpdateKeepsASourceBuildUnlessTheAnswerIsYes(t *testing.T) {
 			}
 		}
 	}
+}
+
+func releaseArchive(t *testing.T, asset string, binary []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if strings.HasSuffix(asset, ".zip") {
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create("lid.exe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(binary); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "lid", Mode: 0o755, Size: int64(len(binary)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(binary); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	gz.Close()
+	return buf.Bytes()
 }
 
 func updateNoticeFrom(t *testing.T, target string) string {

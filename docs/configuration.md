@@ -6,6 +6,14 @@ Unknown keys are errors, so a typo fails loudly instead of being ignored.
 
 Each key below says which backend it applies to. Setting a key on a backend that cannot use it is an error, unless the entry says the key is ignored there.
 
+## On Windows
+
+The same `lid.yaml` works on Windows, macOS and Linux, so a team can share one file. On Windows only the sbx backend runs: the `backends.nono` section is still checked for mistakes but never used.
+
+Paths inside the sandbox, such as [`workspace`](#workspace) and the sandbox side of [`extra_workspaces`](#extra_workspaces), are Linux paths that start with `/` on every host. Host paths take the Windows form. A config or `.env` file saved with Windows line endings loads the same as one without.
+
+[`herdr.panes`](#herdrpanes) is ignored with a note, and [`handoff`](#handoffenabled) keeps its sandbox side while the `lid handoff` broker itself does not run on Windows. `clone`, `mcp` and plugin marketplaces given as local directories have not been tested on Windows yet.
+
 ## Changing the config of a running sandbox
 
 On sbx, lid records a fingerprint of the config inside the sandbox. When the file changes, `lid start` reports the sandbox as stale, and `lid start --rebuild` replaces it. These keys are applied on every start and never make the sandbox stale: `memory`, `zellij.display_name`, `herdr.display_name`, `shell`, `claude.settings` and `claude.theme`.
@@ -165,6 +173,10 @@ clone:
 ### `extra_workspaces`
 
 sbx only. Host directories mounted beside the project. Write each one as `HOST` or `HOST:SANDBOX_PATH`. Mounts are read-only; add `:rw` to the end of an entry to let the sandbox write to it. A trailing `:ro` is also accepted. Host paths start with `/` or `~`, and sandbox paths are absolute. Without a `SANDBOX_PATH`, the directory keeps its host path inside the sandbox. On nono, grant host directories with `paths` instead.
+
+On Windows a host path starts with a drive letter or `~`, such as `C:\data`, `C:/data:/mnt/data:rw` or `~\notes`. The sandbox path is still a Linux path that starts with `/`. Extra workspaces have not been tested on Windows yet, so give each one a `SANDBOX_PATH` rather than relying on where sbx puts it.
+
+An entry written for another system, such as `/opt/shared` read on Windows or `C:\data` read on a Mac, is skipped with the same warning as a directory that does not exist.
 
 ```yaml
 extra_workspaces:

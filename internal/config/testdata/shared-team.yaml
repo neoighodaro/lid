@@ -1,0 +1,102 @@
+name: acme-shop-frontend
+agent: claude-code
+backend: sbx
+
+zellij:
+  display_name: shop-frontend
+herdr:
+  display_name: shop-frontend
+
+runtimes:
+  node: "24"
+  python: "3.12"
+
+env:
+  ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+env_file: []
+
+shell:
+  aliases:
+    clr: clear
+    g: git
+    ll: eza -la
+    dev: yarn dev -H 0.0.0.0
+
+scripts:
+  on_start: []
+
+network:
+    - claude.ai
+    - "*.anthropic.com"
+    - context7.com
+    - registry.yarnpkg.com
+    - registry.npmjs.org
+    - github.com
+    - astral.sh
+    - api.iconify.design
+    - "*.example.dev"
+    - "*.example.com"
+    - "*.sentry.io"
+    - "*.posthog.com"
+
+handoff:
+  enabled: true
+
+claude:
+  plugins:
+    marketplaces:
+      - anthropics/claude-plugins-official
+      - example-org/claude-dashboard
+    install:
+      - superpowers@claude-plugins-official
+  settings:
+    tui: default
+    alwaysThinkingEnabled: true
+    skipDangerousModePermissionPrompt: true
+    permissions:
+      defaultMode: bypassPermissions
+
+backends:
+  sbx:
+    workspace: /workspace
+    packages:
+      - ripgrep
+      - eza
+      - xz-utils
+    ports:
+      - "3000:3000"
+    scripts:
+      on_create:
+        - corepack enable
+        - corepack prepare yarn@1.22.22 --activate
+        - yarn install --frozen-lockfile
+    network:
+        - localhost:8081
+        - localhost:8080
+        - localhost:9000
+    bridges:
+      - name: shop-backend
+        port: 8080
+        host_port: 8080
+      - name: shop-storage
+        port: 9000
+        host_port: 9000
+    memory: |
+      Start the dev server with `yarn dev -H 0.0.0.0` so the host can reach it.
+      The backend is bridged on localhost:8080.
+
+  nono:
+    network:
+        - localhost
+    ports:
+      - "3000"
+    paths:
+      read:
+        - ~/.yarn
+        - /opt/shared
+      read_file:
+        - ~/.yarnrc
+      allow:
+        - ~/.cache/yarn
+      deny:
+        - ~/.ssh

@@ -2,6 +2,7 @@ package envfile
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"strings"
 
@@ -9,15 +10,19 @@ import (
 )
 
 func Parse(path string) (map[string]string, error) {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, failure.New("cannot read the env file").At(path).
 			WithFix("check the env_file entry in your config, or create the file")
 	}
-	defer f.Close()
+	data = bytes.TrimPrefix(data, []byte("\ufeff"))
+	if bytes.HasPrefix(data, []byte("\xff\xfe")) || bytes.HasPrefix(data, []byte("\xfe\xff")) || bytes.IndexByte(data, 0) >= 0 {
+		return nil, failure.New("the env file is not UTF-8 text").At(path).
+			WithFix("save it as UTF-8; Windows PowerShell's > writes UTF-16")
+	}
 
 	env := make(map[string]string)
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		key, value, ok := parseLine(scanner.Text())
 		if !ok {

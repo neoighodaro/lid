@@ -61,7 +61,7 @@ func sbxDriftScript(cfg *config.Config, branch, tip string) string {
 	return strings.Join([]string{
 		"src=" + shellQuote(sbxSource),
 		`[ -d "$src" ] || exit 1`,
-		"cd " + shellQuote(cfg.ProjectDir) + " || exit 1",
+		"cd " + shellQuote(mountedDir(cfg)) + " || exit 1",
 		`GIT_ALTERNATE_OBJECT_DIRECTORIES=$(git -c safe.directory='*' -C "$src" rev-parse --path-format=absolute --git-path objects) || exit 1`,
 		"export GIT_ALTERNATE_OBJECT_DIRECTORIES",
 		"git rev-list --left-right --count " + shellQuote("refs/heads/"+branch+"..."+tip) + " --",

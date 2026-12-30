@@ -20,7 +20,7 @@ type Identifier interface {
 const sbxIdentified = "identified"
 
 func (sbx) ShareIdentity(h Host, cfg *config.Config) (bool, error) {
-	script := fmt.Sprintf("cd %s 2>/dev/null || true\n", shellQuote(cfg.ProjectDir))
+	script := fmt.Sprintf("cd %s 2>/dev/null || true\n", shellQuote(mountedDir(cfg)))
 	for _, key := range []string{"user.name", "user.email"} {
 		value := hostGitConfig(h, cfg, key)
 		if value == "" {

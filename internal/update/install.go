@@ -48,29 +48,23 @@ func Writable(path string) error {
 	return os.Remove(probe.Name())
 }
 
-func Replace(target string, binary []byte) error {
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".lid-update-*")
+// writeBeside puts binary in a new file next to target, so that moving it into
+// place is a rename within one directory.
+func writeBeside(target string, binary []byte) (string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".lid-update-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	name := tmp.Name()
-	defer os.Remove(name)
 
 	if _, err := tmp.Write(binary); err != nil {
 		tmp.Close()
-		return err
+		os.Remove(name)
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		os.Remove(name)
+		return "", err
 	}
-
-	mode := os.FileMode(0o755)
-	if info, err := os.Stat(target); err == nil {
-		mode = info.Mode().Perm() | 0o111
-	}
-	if err := os.Chmod(name, mode); err != nil {
-		return err
-	}
-	return os.Rename(name, target)
+	return name, nil
 }

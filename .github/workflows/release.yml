@@ -12,9 +12,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -36,7 +36,7 @@ jobs:
             echo "::notice::Release $TAG already exists, so its published checksums are used instead of this build's"
             gh release download "$TAG" --pattern checksums.txt --dir dist --clobber
           else
-            gh release create "$TAG" dist/lid-"$TAG"-*.tar.gz dist/checksums.txt --generate-notes
+            gh release create "$TAG" dist/lid-"$TAG"-*.tar.gz dist/lid-"$TAG"-*.zip dist/checksums.txt --generate-notes
           fi
 
       - name: Update the Homebrew formula

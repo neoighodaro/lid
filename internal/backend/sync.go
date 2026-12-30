@@ -267,7 +267,7 @@ if head=$(git rev-parse -q --verify HEAD^{commit}); then
   fi
 fi
 cat "$id_file"
-`, syncNotAClone, cfg.ProjectDir, syncInstanceFile, savedMemoryDir, syncMemoryRef, syncSnapshotRef)
+`, syncNotAClone, mountedDir(cfg), syncInstanceFile, savedMemoryDir, syncMemoryRef, syncSnapshotRef)
 }
 
 // savedMemoryDir is where lid-memory retains memory, relative to the project.
@@ -304,7 +304,7 @@ else
   echo "could not read the memory an earlier sandbox retained from $ref" >&2
 fi
 exit 0
-`, shellQuote(sbxSource), cfg.ProjectDir, savedMemoryDir, syncRefs(cfg)+"*/memory", regexp.QuoteMeta(syncRefs(cfg)))
+`, shellQuote(sbxSource), mountedDir(cfg), savedMemoryDir, syncRefs(cfg)+"*/memory", regexp.QuoteMeta(syncRefs(cfg)))
 }
 
 func lastLine(s string) string {

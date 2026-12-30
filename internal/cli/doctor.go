@@ -10,10 +10,13 @@ import (
 	"github.com/neoighodaro/lid/internal/backend"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/neoighodaro/lid/internal/update"
 	"github.com/spf13/cobra"
 )
+
+const notOnWindows = "not on Windows"
 
 type checkLevel int
 
@@ -71,6 +74,9 @@ func runDoctor(a *app.App) []check {
 	}
 	checks = append(checks, projectChecks(cfg, b)...)
 	checks = append(checks, herdrChecks(a, cfg)...)
+	if cfg.Handoff.Enabled && hostos.IsWindows() {
+		checks = append(checks, check{name: "handoff", level: checkSkip, detail: "on in the sandbox; the 'lid handoff' broker: " + notOnWindows})
+	}
 
 	if b.EnsureAvailable(a.SandboxHost()) != nil {
 		return append(checks, check{name: "sandbox", level: checkSkip, detail: "not checked: " + cfg.Backend + " is not ready"})
@@ -112,6 +118,10 @@ func backendChecks(a *app.App, selected string) []check {
 	checks := make([]check, 0, len(config.Backends))
 	ready := 0
 	for _, name := range config.Backends {
+		if name == config.BackendNono && hostos.IsWindows() {
+			checks = append(checks, check{name: name, level: checkSkip, detail: notOnWindows})
+			continue
+		}
 		if err := backend.Get(name).EnsureAvailable(a.SandboxHost()); err != nil {
 			checks = append(checks, failed(name, err))
 			continue
@@ -169,6 +179,8 @@ func herdrChecks(a *app.App, cfg *config.Config) []check {
 		return nil
 	}
 	switch {
+	case hostos.IsWindows():
+		return []check{{name: "herdr panes", level: checkSkip, detail: "on, but " + notOnWindows}}
 	case a.Herdr.TerminalID == "":
 		return []check{{name: "herdr panes", level: checkSkip, detail: "on, but lid is not running in Herdr"}}
 	case !config.IsClaudeAgent(cfg.Agent):
