@@ -120,7 +120,7 @@ lid never does this on its own. The agent's code reaches your folder only when y
 
 With the Claude agent, lid also tells the agent that it works in a clone: that you can't see its files, that it should commit and give you the `lid git pull` command for that branch, that it should say when work is still only in the sandbox, that it should check your repository before calling a branch merged, and that your repository is readable at `/run/sandbox/source` for your newer commits and for ignored files such as `.env`.
 
-Your own commits don't reach the clone by themselves either. When the branch you are on has commits the clone's branch of the same name lacks, `lid start`, `lid resume` and `lid shell` say how many. Tell the agent to update that branch from `/run/sandbox/source`. If both sides have new commits, `lid git pull` refuses until the agent has merged yours.
+Your own commits don't reach the clone by themselves either. When the branch you are on has commits the clone's branch of the same name lacks, `lid start`, `lid resume` and `lid shell` say how many. `lid start` and `lid resume` also tell the Claude agent, which is asked to bring that branch up to date before it starts work, and to check with you first when it has uncommitted changes or is on another branch. If both sides have new commits, `lid git pull` refuses until the agent has merged yours, and the agent is told to ask you before it does. From `lid shell`, or with another agent, tell it yourself to update that branch from `/run/sandbox/source`.
 
 What this can't save:
 

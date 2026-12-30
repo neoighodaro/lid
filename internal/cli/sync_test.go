@@ -465,25 +465,57 @@ func TestGitPullWillNotBringUncommittedChangesOntoABranchThatIsNotOpen(t *testin
 	}
 }
 
-func TestStartSaysWhenTheCloneIsBehindTheUsersBranch(t *testing.T) {
-	for drift, want := range map[string][]string{
-		"0\t3": {"The clone's main is 3 commits behind yours", "update your main branch from /run/sandbox/source"},
-		"2\t1": {"1 commit behind yours", "2 commits you do not", "will refuse"},
-		"2\t0": nil,
-		"":     nil,
+func TestStartTellsTheUserAndTheAgentWhenTheCloneIsBehind(t *testing.T) {
+	for drift, want := range map[string]struct{ said, prompt []string }{
+		"0\t3": {
+			said:   []string{"The clone's main is 3 commits behind yours", "lid told the agent"},
+			prompt: []string{"main branch had 3 commits", "git pull --ff-only /run/sandbox/source main"},
+		},
+		"2\t1": {
+			said:   []string{"1 commit behind yours", "2 commits you do not", "will refuse", "lid told the agent"},
+			prompt: []string{"main branch had 1 commit ", "2 commits the user does not", "ask the user", "git pull --no-rebase /run/sandbox/source main"},
+		},
+		"2\t0": {},
+		"":     {},
 	} {
 		dir, _ := pullProject(t)
 		h := &sbxStartHost{sandbox: "api", settings: "{}", realGit: true, drift: drift}
 
 		res := runSbxStart(t, dir, h, "start")
 
-		if len(want) == 0 && strings.Contains(res.err, "behind yours") {
-			t.Errorf("drift %q: warned about a clone that is not behind:\n%s", drift, res.err)
+		prompt := agentPrompt(h.argv)
+		if len(want.said) == 0 && (strings.Contains(res.err, "behind yours") || strings.Contains(prompt, cloneBehindTitle)) {
+			t.Errorf("drift %q: warned about a clone that is not behind:\n%s\n%s", drift, res.err, prompt)
 		}
-		for _, line := range want {
+		for _, line := range want.said {
 			if !strings.Contains(res.err, line) {
 				t.Errorf("drift %q: does not say %q:\n%s", drift, line, res.err)
 			}
+		}
+		for _, line := range want.prompt {
+			if !strings.Contains(prompt, line) {
+				t.Errorf("drift %q: the agent is not told %q:\n%s", drift, line, prompt)
+			}
+		}
+	}
+}
+
+func TestTheUserIsAskedToPassOnThatTheCloneIsBehindWhenLidCannot(t *testing.T) {
+	for name, tc := range map[string]struct{ config, command string }{
+		"a shell":       {"", "shell"},
+		"another agent": {"agent: codex\n", "start"},
+	} {
+		dir, _ := pullProject(t)
+		write(t, dir, "lid.yaml", "name: api\nclone: true\n"+tc.config)
+		h := &sbxStartHost{sandbox: "api", settings: "{}", realGit: true, drift: "0\t3"}
+
+		res := runSbxStart(t, dir, h, tc.command)
+
+		if !strings.Contains(res.err, `tell the agent: "update your main branch from /run/sandbox/source"`) {
+			t.Errorf("%s: does not say what to tell the agent:\n%s", name, res.err)
+		}
+		if strings.Contains(res.err, "lid told the agent") || agentPrompt(h.argv) != "" {
+			t.Errorf("%s: claims to have told an agent it cannot reach:\n%s", name, res.err)
 		}
 	}
 }
