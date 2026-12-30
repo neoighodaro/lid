@@ -28,7 +28,7 @@ func sbxRegisterServers(h Host, cfg *config.Config, registered map[string]bool) 
 		if err != nil {
 			return nil, err
 		}
-		args := server.ResolvedArgs(cfg.Name, cfg.ProjectDir)
+		args := server.ResolvedArgs(cfg)
 		if err := sbxServerArgsSafe(cfg, server, args); err != nil {
 			return nil, err
 		}
