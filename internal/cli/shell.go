@@ -55,6 +55,7 @@ func newShellCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnCloneBehind(a, b, cfg, false)
 			if !running {
 				if err := rememberIfNamed(cfg); err != nil {
 					return err

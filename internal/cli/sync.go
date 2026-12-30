@@ -390,22 +390,43 @@ func syncInBackground(a *app.App, b backend.Backend, cfg *config.Config) func() 
 }
 
 // warnCloneBehind says when the branch checked out here has commits the
-// clone's lacks. Nothing carries them over on its own, and an agent building
-// on the old commits leaves two branches 'lid git pull' cannot fast-forward.
-func warnCloneBehind(a *app.App, b backend.Backend, cfg *config.Config) {
+// clone's lacks, and returns what to tell the agent about it. Nothing carries
+// them over on its own, and an agent building on the old commits leaves two
+// branches 'lid git pull' cannot fast-forward. agentTold says whether that text
+// will reach an agent; when it will not, the user has to pass it on.
+func warnCloneBehind(a *app.App, b backend.Backend, cfg *config.Config, agentTold bool) string {
 	drifter, ok := b.(backend.Drifter)
 	if !ok {
-		return
+		return ""
 	}
 	d, ok := drifter.BranchDrift(a.SandboxHost(), cfg)
 	if !ok || d.Behind == 0 {
-		return
+		return ""
 	}
 	fmt.Fprintln(a.Err, ui.Err.Warn.Render(fmt.Sprintf("The clone's %s is %s behind yours", d.Branch, countOf(d.Behind, "commit"))))
 	if d.Ahead > 0 {
 		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  it also has %s you do not, so 'lid git pull' will refuse until the agent merges yours", countOf(d.Ahead, "commit"))))
 	}
-	fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("  tell the agent: \"update your %s branch from /run/sandbox/source\"", d.Branch)))
+	next := fmt.Sprintf("  tell the agent: \"update your %s branch from /run/sandbox/source\"", d.Branch)
+	if agentTold {
+		next = "  lid told the agent, which should bring it up to date before it starts work"
+		if d.Ahead > 0 {
+			next = "  lid told the agent, which should ask you before it merges yours"
+		}
+	}
+	fmt.Fprintln(a.Err, ui.Err.Info.Render(next))
+	return cloneBehindPrompt(d)
+}
+
+const cloneBehindTitle = "# This clone is behind the user's repository"
+
+func cloneBehindPrompt(d backend.Drift) string {
+	text := fmt.Sprintf("%s\n\nWhen this session started, the user's %s branch had %s that yours lacks.", cloneBehindTitle, d.Branch, countOf(d.Behind, "commit"))
+	branch := backend.ShellWord(d.Branch)
+	if d.Ahead > 0 {
+		return text + fmt.Sprintf(" Yours also has %s the user does not, so \"lid git pull\" refuses until you merge theirs. Tell the user, and ask the user before you merge. With that branch checked out and nothing uncommitted, run: git pull --no-rebase /run/sandbox/source %s", countOf(d.Ahead, "commit"), branch)
+	}
+	return text + fmt.Sprintf(" Bring it up to date before you start work, and say that you did. With that branch checked out, run: git pull --ff-only /run/sandbox/source %s\nIf you have uncommitted changes or are on another branch, tell the user and ask first. Do not stash or discard anything to do it.", branch)
 }
 
 // saveWorkBeforeReplace copies a clone sandbox's work out before the sandbox

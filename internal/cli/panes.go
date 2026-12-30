@@ -247,6 +247,7 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	if err != nil {
 		return err
 	}
+	behind := warnCloneBehind(a, b, cfg, config.IsClaudeAgent(cfg.Agent))
 	if err := rememberIfNamed(cfg); err != nil {
 		return err
 	}
@@ -255,6 +256,9 @@ func runAgent(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *config.Con
 	var prompts []string
 	if workKeeper(b, cfg) != nil && config.IsClaudeAgent(cfg.Agent) {
 		prompts = append(prompts, clonePrompt(cfg))
+		if behind != "" {
+			prompts = append(prompts, behind)
+		}
 	}
 	if provisioned.Unidentified && config.IsClaudeAgent(cfg.Agent) {
 		prompts = append(prompts, identityPrompt)
