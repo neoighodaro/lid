@@ -178,3 +178,18 @@ func TestSbxRefusesToHandAServerAFileTheAgentCanWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestSbxTellsAServerWhetherItsSandboxIsAClone(t *testing.T) {
+	for clone, want := range map[string]string{"": "shared", "clone: true\n": "clone"} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		f := &sbxFake{}
+		cfg := sbxCfg(t, "name: api\n"+clone+"mcp_servers:\n  - name: gaia\n    command: gaia\n    args: [mcp, --mode, \"{mode}\"]\n")
+
+		if _, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{}); err != nil {
+			t.Fatalf("Provision: %v", err)
+		}
+		if !f.ran("sbx mcp add lid-api-gaia", "--args=mcp,--mode,"+want+" ") {
+			t.Errorf("calls:\n%s\nwant the server told the sandbox is %s", f.lines(), want)
+		}
+	}
+}
