@@ -542,6 +542,7 @@ func (nono) Validate(cfg *config.Config) ([]string, error) {
 			{"workspace", cfg.Workspace != ""},
 			{"bridges", len(cfg.Bridges) > 0},
 			{"mcp", len(cfg.MCP) > 0},
+			{"mcp_servers", len(cfg.MCPServers) > 0},
 		}},
 	} {
 		if set := fieldsSet(group.fields); set != "" {

@@ -32,6 +32,10 @@ func newShellCommand(a *app.App) *cobra.Command {
 				return err
 			}
 
+			if !confirmEntering(a, b, cfg) {
+				return nil
+			}
+
 			state, err := b.Status(a.SandboxHost(), cfg, backend.StatusOptions{})
 			running := err == nil && state.Running
 			if !running {
@@ -41,6 +45,9 @@ func newShellCommand(a *app.App) *cobra.Command {
 			}
 
 			if rebuild && !confirmMemoryLoss(a, b, cfg) {
+				return nil
+			}
+			if rebuild && !confirmWorkLoss(a, b, cfg) {
 				return nil
 			}
 

@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/neoighodaro/lid/internal/envfile"
 	"github.com/neoighodaro/lid/internal/failure"
@@ -80,10 +82,11 @@ var (
 )
 
 var (
-	nameRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-	hostnameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$`)
-	portRe     = regexp.MustCompile(`^(?:(\d+):)?(\d+)(?:/(tcp|tcp4|tcp6|udp|udp4|udp6))?$`)
-	memoryRe   = regexp.MustCompile(`^(?i)([1-9][0-9]*)([mg])$`)
+	mcpServerNameRe = regexp.MustCompile(`^[a-z0-9]+$`)
+	nameRe          = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	hostnameRe      = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$`)
+	portRe          = regexp.MustCompile(`^(?:(\d+):)?(\d+)(?:/(tcp|tcp4|tcp6|udp|udp4|udp6))?$`)
+	memoryRe        = regexp.MustCompile(`^(?i)([1-9][0-9]*)([mg])$`)
 
 	unknownFieldRe = regexp.MustCompile(`^line (\d+): field (\S+) not found in type \S+$`)
 	inTypeRe       = regexp.MustCompile(` in type \S+`)
@@ -200,6 +203,102 @@ type Bridge struct {
 	Env      string `yaml:"env"`
 }
 
+// Clone keeps the project on the sandbox's own disk as a git clone, instead of
+// sharing the host's copy. It is written as a block, or as a bare true or
+// false for a clone with nothing else to say.
+type Clone struct {
+	Enabled      bool     `yaml:"enabled"`
+	SyncInterval string   `yaml:"sync_interval"`
+	Include      []string `yaml:"include"`
+}
+
+func (c Clone) IsSet() bool {
+	return c.Enabled || c.SyncInterval != "" || len(c.Include) > 0
+}
+
+func (c *Clone) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Decode(&c.Enabled)
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			switch key := node.Content[i]; key.Value {
+			case "enabled", "sync_interval", "include":
+			default:
+				return fmt.Errorf("line %d: field %s not found in type config.Clone", key.Line, key.Value)
+			}
+		}
+		type plain Clone
+		return node.Decode((*plain)(c))
+	}
+	return fmt.Errorf("line %d: clone is true, false or a block of its own keys", node.Line)
+}
+
+// MCPServer is a command lid registers with sbx as an MCP server for this
+// sandbox alone. It runs on the host, outside the sandbox, so the server can
+// be told which sandbox is calling by lid rather than by the agent.
+type MCPServer struct {
+	Name    string   `yaml:"name"`
+	Command string   `yaml:"command"`
+	Args    []string `yaml:"args"`
+}
+
+// Placeholders in an MCP server's args: the sandbox's name, and the project's
+// path on the host.
+const (
+	SandboxPlaceholder = "{sandbox}"
+	ProjectPlaceholder = "{project}"
+)
+
+// RegisteredName is the name the server goes by in sbx, which is one list for
+// the whole machine: the sandbox's name keeps two projects' servers apart.
+func (m MCPServer) RegisteredName(sandbox string) string {
+	return RegisteredMCPPrefix + sandbox + "-" + m.Name
+}
+
+// RegisteredMCPPrefix starts every name lid registers. A config cannot list
+// such a name under mcp, or one sandbox could borrow the server that vouches
+// for another.
+const RegisteredMCPPrefix = "lid-"
+
+// ResolvedArgs returns the args with the placeholders filled in.
+func (m MCPServer) ResolvedArgs(sandbox, project string) []string {
+	fill := strings.NewReplacer(SandboxPlaceholder, sandbox, ProjectPlaceholder, project)
+	args := make([]string, len(m.Args))
+	for i, arg := range m.Args {
+		args[i] = fill.Replace(arg)
+	}
+	return args
+}
+
+func (m MCPServer) validate() error {
+	if !mcpServerNameRe.MatchString(m.Name) {
+		return failure.New("mcp_servers name %q is not a server name", m.Name).
+			WithFix("use lowercase letters and digits; lid puts the sandbox's name in front, and a dash would blur where one ends")
+	}
+	if strings.Contains(m.Command, "/") && !filepath.IsAbs(m.Command) {
+		return failure.New("mcp_servers entry %s runs %q, a path relative to the project", m.Name, m.Command).
+			WithFix("name a program on your PATH or give its full path, outside the project")
+	}
+	if strings.TrimSpace(m.Command) == "" {
+		return failure.New("mcp_servers entry %s has no command", m.Name).
+			WithFix("name the program that serves it, as you would run it on your machine")
+	}
+	for _, text := range append([]string{m.Command}, m.Args...) {
+		if strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return failure.New("mcp_servers entry %s holds a character that cannot be shown: %q", m.Name, text).
+				WithFix("write the command and its arguments in plain text")
+		}
+	}
+	for _, arg := range m.Args {
+		if arg == "" || strings.Contains(arg, ",") {
+			return failure.New("mcp_servers entry %s has an argument sbx cannot take: %q", m.Name, arg).
+				WithFix("sbx reads arguments as a comma-separated list, so none may be empty or hold a comma")
+		}
+	}
+	return nil
+}
+
 // Resources sizes an sbx sandbox. Both are fixed when the sandbox is created,
 // and zero values leave sbx to its own defaults.
 type Resources struct {
@@ -307,7 +406,7 @@ type Config struct {
 	BaseImage       string            `yaml:"base_image"`
 	Template        string            `yaml:"template"`
 	Workspace       string            `yaml:"workspace"`
-	Clone           bool              `yaml:"clone"`
+	Clone           Clone             `yaml:"clone"`
 	Packages        []string          `yaml:"packages"`
 	Runtimes        map[string]Scalar `yaml:"runtimes"`
 	Ports           []Scalar          `yaml:"ports"`
@@ -329,6 +428,7 @@ type Config struct {
 	RemoteControl   bool              `yaml:"supports_remote_control"`
 	Bridges         []Bridge          `yaml:"bridges"`
 	MCP             []string          `yaml:"mcp"`
+	MCPServers      []MCPServer       `yaml:"mcp_servers"`
 	Resources       Resources         `yaml:"resources"`
 	ExtraWorkspaces []string          `yaml:"extra_workspaces"`
 
@@ -336,7 +436,11 @@ type Config struct {
 	LocalPath     string        `yaml:"-"`
 	ProjectDir    string        `yaml:"-"`
 	BackendSource BackendSource `yaml:"-"`
-	Selected      string        `yaml:"-"`
+	// LocalKeys are the top-level keys the local file set.
+	LocalKeys []string `yaml:"-"`
+	// Sectioned says the file keeps per-backend keys under backends:.
+	Sectioned bool   `yaml:"-"`
+	Selected  string `yaml:"-"`
 }
 
 // Discover returns the first config candidate present under projectDir.
@@ -439,6 +543,11 @@ func ParseFor(path, backend string) (*Config, error) {
 		return nil, failure.New("%s", cleanYAMLError(err)).At(ref)
 	}
 
+	local, err := localBackend(path)
+	if err != nil {
+		return nil, err
+	}
+
 	active, source := backend, SourceFlag
 	switch {
 	case backend != "":
@@ -447,6 +556,8 @@ func ParseFor(path, backend string) (*Config, error) {
 				return nil, failure.At(err, ref)
 			}
 		}
+	case local != "":
+		active, source = local, SourceFile
 	case file.Backend != "":
 		active, source = file.Backend, SourceFile
 	default:
@@ -458,12 +569,10 @@ func ParseFor(path, backend string) (*Config, error) {
 		return nil, failure.At(err, ref)
 	}
 	cfg.BackendSource = source
-	if err := applyLocal(cfg); err != nil {
-		return nil, err
-	}
 	if err := validated(cfg); err != nil {
 		return nil, err
 	}
+	cfg.Sectioned = hasSections
 	if !hasSections {
 		return cfg, nil
 	}
@@ -479,6 +588,9 @@ func ParseFor(path, backend string) (*Config, error) {
 		if err != nil {
 			var f *failure.Error
 			if errors.As(err, &f) {
+				if field, _, owner := other.backendExclusion(); field != "" && strings.HasSuffix(f.What, " cannot use "+field) {
+					f.Fix = fmt.Sprintf("%s is set where every backend reads it; move it under %s.%s so only %s does", field, sectionsKey, owner, owner)
+				}
 				f.What = sectionsKey + "." + name + ": " + f.What
 				return nil, failure.At(err, ref)
 			}
@@ -488,16 +600,17 @@ func ParseFor(path, backend string) (*Config, error) {
 	return cfg, nil
 }
 
-// configFor builds the config backend sees, with its defaults applied. A file
-// without sections reuses plain, already strictly decoded, as is.
+// configFor builds the config backend sees, with the local file laid over it
+// and its defaults applied. A file with no sections and no local file reuses
+// plain, already strictly decoded, as is.
 func configFor(data []byte, path, backend string, plain *Config) (*Config, bool, error) {
-	doc, hasSections, err := effectiveDocument(data, backend)
+	doc, hasSections, local, err := mergedDocument(data, path, backend)
 	if err != nil {
 		return nil, hasSections, err
 	}
 	cfg := &Config{}
 	switch {
-	case !hasSections && plain != nil:
+	case !hasSections && local == nil && plain != nil:
 		cfg = plain
 	case doc != nil:
 		if err := doc.Decode(cfg); err != nil {
@@ -505,6 +618,9 @@ func configFor(data []byte, path, backend string, plain *Config) (*Config, bool,
 		}
 	}
 	cfg.Path, cfg.ProjectDir = path, projectDirFor(path)
+	if local != nil {
+		cfg.LocalPath, cfg.LocalKeys = localPathFor(path), local
+	}
 	cfg.Backend = backend
 	if cfg.Agent == "" {
 		cfg.Agent = DefaultAgent
@@ -527,41 +643,116 @@ func validated(cfg *Config) error {
 }
 
 // LocalFile sits beside a config and holds one person's overrides of it. It
-// is gitignored, so a shared lid.yaml can name mounts each teammate points at
-// their own directories.
+// is gitignored, so a shared lid.yaml can leave to each teammate what only
+// their machine knows: their own directories, their own tools.
 const LocalFile = "lid.local.yaml"
-
-type localOverrides struct {
-	ExtraWorkspaces *[]string `yaml:"extra_workspaces"`
-}
 
 func localPathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), LocalFile)
 }
 
-// applyLocal lays the lid.local.yaml beside cfg over it. A key it sets
-// overrides the config's value; one it leaves out keeps the config's.
-func applyLocal(cfg *Config) error {
-	path := localPathFor(cfg.Path)
-	data, err := os.ReadFile(path)
+// readLocal returns the local file beside path, strictly checked, or nil when
+// there is none.
+func readLocal(path string) ([]byte, error) {
+	local := localPathFor(path)
+	data, err := os.ReadFile(local)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return failure.New("cannot read %s", LocalFile).At(path).WithFix("%v", err)
+		return nil, failure.New("cannot read %s", LocalFile).At(local).WithFix("%v", err)
 	}
-	var local localOverrides
+	var file fileWithSections
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&local); err != nil && !errors.Is(err, io.EOF) {
-		return failure.New("%s", cleanYAMLError(err)).At(path).
-			WithFix("%s can only set extra_workspaces", LocalFile)
+	if err := dec.Decode(&file); err != nil && !errors.Is(err, io.EOF) {
+		return nil, failure.New("%s", cleanYAMLError(err)).At(local).
+			WithFix("%s takes the same keys as lid.yaml, apart from name", LocalFile)
 	}
-	cfg.LocalPath = path
-	if local.ExtraWorkspaces != nil {
-		cfg.ExtraWorkspaces = *local.ExtraWorkspaces
+	if file.Name != "" {
+		return nil, failure.New("%s sets name", LocalFile).At(local).
+			WithFix("the name is the sandbox's, and the work lid saves from it is filed under it; set it in lid.yaml alone")
 	}
-	return nil
+	return data, nil
+}
+
+// localBackend is the backend the local file picks, if it picks one.
+func localBackend(path string) (string, error) {
+	data, err := readLocal(path)
+	if err != nil || data == nil {
+		return "", err
+	}
+	var file struct {
+		Backend string `yaml:"backend"`
+	}
+	if err := yaml.Unmarshal(data, &file); err != nil || file.Backend == "" {
+		return "", nil
+	}
+	if err := ValidateBackend(file.Backend); err != nil {
+		return "", failure.At(err, localPathFor(path))
+	}
+	return file.Backend, nil
+}
+
+// mergedDocument returns the config at path as backend sees it once the local
+// file is laid over it, and the top-level keys the local file set: nil when
+// there is no local file. Each file's own backends section is merged into it
+// first, so the local file can keep one backend's keys apart the same way.
+func mergedDocument(data []byte, path, backend string) (doc *yaml.Node, hasSections bool, local []string, err error) {
+	doc, hasSections, err = effectiveDocument(data, backend)
+	if err != nil {
+		return nil, hasSections, nil, err
+	}
+	localData, err := readLocal(path)
+	if err != nil || localData == nil {
+		return doc, hasSections, nil, err
+	}
+	over, sectioned, err := effectiveDocument(localData, backend)
+	if err != nil {
+		return nil, hasSections, nil, failure.At(err, localPathFor(path))
+	}
+	local = []string{}
+	if over == nil || over.Kind != yaml.MappingNode {
+		return doc, hasSections, local, nil
+	}
+	if !sectioned {
+		over = resolve(over)
+	}
+	for i := 0; i+1 < len(over.Content); i += 2 {
+		if !isNull(over.Content[i+1]) {
+			local = append(local, over.Content[i].Value)
+		}
+	}
+	if doc == nil || doc.Kind != yaml.MappingNode {
+		return over, hasSections, local, nil
+	}
+	if !hasSections {
+		doc = resolve(doc)
+	}
+	overlay(doc, over)
+	return doc, hasSections, local, nil
+}
+
+// overlay lays local over base: maps merge key by key, and anything else the
+// local file sets takes the place of the shared value, lists included, so a
+// local file can drop an entry as well as add one. A null changes nothing.
+func overlay(base, local *yaml.Node) {
+	for i := 0; i+1 < len(local.Content); i += 2 {
+		key, lv := local.Content[i], local.Content[i+1]
+		if isNull(lv) {
+			continue
+		}
+		bi := indexOf(base, key.Value)
+		if bi < 0 {
+			base.Content = append(base.Content, key, lv)
+			continue
+		}
+		if bv := base.Content[bi+1]; bv.Kind == yaml.MappingNode && lv.Kind == yaml.MappingNode {
+			overlay(bv, lv)
+			continue
+		}
+		base.Content[bi+1] = lv
+	}
 }
 
 func projectDirFor(path string) string {
@@ -642,6 +833,10 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if _, err := parseCloneSync(c.Clone.SyncInterval); err != nil {
+		return err
+	}
+
 	if c.Workspace != "" && !IsSandboxAbs(c.Workspace) {
 		return failure.New("workspace %q is not an absolute path", c.Workspace).
 			WithFix("workspace is a path inside the sandbox, so start it with /")
@@ -688,6 +883,24 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	seen := map[string]bool{}
+	for _, server := range c.MCPServers {
+		if err := server.validate(); err != nil {
+			return err
+		}
+		if seen[server.Name] {
+			return failure.New("mcp_servers names %s twice", server.Name).
+				WithFix("give each server its own name")
+		}
+		seen[server.Name] = true
+	}
+
+	for _, file := range c.Clone.Include {
+		if err := validateCloneFile(file); err != nil {
+			return err
+		}
+	}
+
 	if err := c.Resources.validate(); err != nil {
 		return err
 	}
@@ -722,6 +935,24 @@ func (r Resources) validate() error {
 	return nil
 }
 
+// validateCloneFile keeps a copied file inside the project, and out of the
+// repository's own data: a clone has a .git of its own.
+func validateCloneFile(file string) error {
+	clean := filepath.ToSlash(filepath.Clean(file))
+	switch {
+	case strings.TrimSpace(file) == "" || clean == ".":
+		return failure.New("a clone.include entry is empty").
+			WithFix("remove it, or name a file in the project")
+	case filepath.IsAbs(file) || strings.HasPrefix(clean, "/") || strings.HasPrefix(file, "~"), clean == "..", strings.HasPrefix(clean, "../"):
+		return failure.New("clone.include entry %q is outside the project", file).
+			WithFix("write it relative to the project, like .env")
+	case clean == ".git" || strings.HasPrefix(clean, ".git/"):
+		return failure.New("clone.include entry %q is inside .git", file).
+			WithFix("the clone has a .git of its own; name files git ignores instead")
+	}
+	return nil
+}
+
 func validateMCPName(name string) error {
 	if strings.TrimSpace(name) == "" {
 		return failure.New("an mcp entry is empty").
@@ -730,6 +961,10 @@ func validateMCPName(name string) error {
 	if strings.ContainsAny(name, ", \t") {
 		return failure.New("mcp entry %q is not a single server name", name).
 			WithFix("list each server on its own line")
+	}
+	if strings.HasPrefix(strings.ToLower(name), RegisteredMCPPrefix) {
+		return failure.New("mcp entry %q names a server lid registers for one sandbox", name).
+			WithFix("declare it under mcp_servers, so this sandbox gets one of its own")
 	}
 	if strings.EqualFold(name, "none") {
 		return failure.New("mcp entry %q is reserved", name).
@@ -743,41 +978,47 @@ func (c *Config) BuildsImage() bool {
 }
 
 func (c *Config) validateBackendExclusions() error {
+	field, why, owner := c.backendExclusion()
+	if field == "" {
+		return nil
+	}
+	fix := why + ", or switch to the " + owner + " backend"
+	if owner == BackendNono {
+		fix = why + ", so drop it, or switch to the " + owner + " backend"
+	}
+	return failure.New("the %s backend cannot use %s", c.Backend, field).WithFix("%s", fix)
+}
+
+// backendExclusion names the first key c sets that its backend cannot use,
+// why not, and the backend that can.
+func (c *Config) backendExclusion() (field, why, owner string) {
+	type conflict struct {
+		field string
+		set   bool
+		why   string
+	}
+	conflicts, owner := []conflict{
+		{"base_image", c.BaseImage != "", "a nono session is a host process, not a container"},
+		{"template", c.Template != "", "a nono session is a host process, not a container"},
+		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
+		{"clone", c.Clone.IsSet(), "a nono session works in the project itself, so there is nothing to clone into"},
+		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
+		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
+	}, BackendSbx
 	if c.BuildsImage() {
-		for _, conflict := range []struct {
-			field string
-			set   bool
-			why   string
-		}{
+		conflicts, owner = []conflict{
 			{"allow_commands", len(c.AllowCommands) > 0, "a container image has no host command shims to lift"},
 			{"network_profile", c.NetworkProfile != "", "a container image has no nono network policy to pick"},
 			{"audit", c.Audit, "a container image has no nono audit trail to keep"},
 			{"paths", c.Paths.IsSet(), "a container image has no host filesystem to grant"},
-		} {
-			if conflict.set {
-				return failure.New("the %s backend cannot use %s", c.Backend, conflict.field).
-					WithFix("%s, so drop it, or switch to the %s backend", conflict.why, BackendNono)
-			}
-		}
-		return nil
+		}, BackendNono
 	}
-	for _, conflict := range []struct {
-		field string
-		set   bool
-		why   string
-	}{
-		{"base_image", c.BaseImage != "", "a nono session is a host process, not a container"},
-		{"template", c.Template != "", "a nono session is a host process, not a container"},
-		{"packages", len(c.Packages) > 0, "install them on your host yourself"},
-		{"clone", c.Clone, "a nono session works in the project itself, so there is nothing to clone into"},
-		{"resources", c.Resources.IsSet(), "a nono session runs on the host's own CPUs and memory"},
-		{"extra_workspaces", len(c.ExtraWorkspaces) > 0, "grant host directories with paths instead"},
-	} {
+	for _, conflict := range conflicts {
 		if conflict.set {
-			return failure.New("the %s backend cannot use %s", c.Backend, conflict.field).WithFix("%s, or switch to the %s backend", conflict.why, BackendSbx)
+			return conflict.field, conflict.why, owner
 		}
 	}
-	return nil
+	return "", "", ""
 }
 
 // validatePaths keeps a grant from reaching nono as a path it cannot resolve. A
@@ -996,15 +1237,24 @@ func (c *Config) FileHash() (string, error) {
 	if err != nil {
 		return "", failure.New("cannot read the config to hash it").At(c.Ref()).WithFix("%v", err)
 	}
-	hash := c.mainHash(data)
 	if c.LocalPath == "" {
-		return hash, nil
+		return c.mainHash(data), nil
 	}
-	local, err := os.ReadFile(c.LocalPath)
+	doc, _, _, err := mergedDocument(data, c.Path, c.Backend)
 	if err != nil {
-		return "", failure.New("cannot read %s to hash it", LocalFile).At(c.LocalPath).WithFix("%v", err)
+		return "", err
 	}
-	return hashOf(append([]byte(hash+"\n"), local...)), nil
+	var merged map[string]any
+	if doc != nil {
+		if err := doc.Decode(&merged); err != nil {
+			return "", failure.New("cannot read %s to hash it", LocalFile).At(c.LocalPath).WithFix("%v", err)
+		}
+	}
+	if merged == nil {
+		merged = map[string]any{}
+	}
+	delete(merged, "backend")
+	return hashOf(strippedJSON(merged, data)), nil
 }
 
 func (c *Config) mainHash(data []byte) string {
@@ -1105,4 +1355,37 @@ func SanitizeName(s string) string {
 		name = name[:MaxNameLen]
 	}
 	return strings.Trim(name, "-")
+}
+
+// A clone's work is copied out to the host on a timer. Too short and the
+// sandbox spends its time snapshotting; too long and a removed sandbox takes
+// that much work with it.
+const (
+	DefaultCloneSync = 30 * time.Second
+	MinCloneSync     = 10 * time.Second
+	MaxCloneSync     = 30 * time.Minute
+)
+
+// CloneSyncInterval is how often a clone's work is copied out to the host.
+func (c *Config) CloneSyncInterval() time.Duration {
+	if d, err := parseCloneSync(c.Clone.SyncInterval); err == nil {
+		return d
+	}
+	return DefaultCloneSync
+}
+
+func parseCloneSync(value string) (time.Duration, error) {
+	if value == "" {
+		return DefaultCloneSync, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, failure.New("clone.sync_interval %q is not a length of time", value).
+			WithFix("write it like 30s or 2m")
+	}
+	if d < MinCloneSync || d > MaxCloneSync {
+		return 0, failure.New("clone.sync_interval %q is outside %s to %s", value, MinCloneSync, MaxCloneSync).
+			WithFix("pick a length of time in that range, or leave it out to use %s", DefaultCloneSync)
+	}
+	return d, nil
 }

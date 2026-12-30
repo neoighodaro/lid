@@ -194,6 +194,7 @@ func TestASectionWithNoSectionForTheActiveBackendIsTheBase(t *testing.T) {
 	without := parseFor(t, base, "sbx")
 	with.Path, without.Path = "", ""
 	with.ProjectDir, without.ProjectDir = "", ""
+	with.Sectioned, without.Sectioned = false, false
 	if !reflect.DeepEqual(with, without) {
 		t.Errorf("with a nono-only section:\n%+v\nwithout:\n%+v", with, without)
 	}

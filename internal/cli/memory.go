@@ -25,14 +25,18 @@ func unretainedMemory(a *app.App, b backend.Backend, cfg *config.Config) []strin
 	return files
 }
 
-func warnUnretainedMemory(a *app.App, cfg *config.Config, files []string) {
+// warnUnretainedMemory says what replacing the sandbox deletes and how to keep
+// it. Retaining writes into the project, which helps only while the sandbox
+// being replaced shares it: what that sandbox does, not what the config asks
+// of the next one.
+func warnUnretainedMemory(a *app.App, b backend.Backend, cfg *config.Config, files []string) {
 	noun := "files"
 	if len(files) == 1 {
 		noun = "file"
 	}
 	fmt.Fprintln(a.Err, ui.Err.Warn.Render(fmt.Sprintf("The %s sandbox holds %d agent memory %s that are not retained, and replacing it deletes them", cfg.Name, len(files), noun)))
-	if cfg.Clone {
-		fmt.Fprintln(a.Err, ui.Err.Info.Render("  clone: true keeps the project in the sandbox too, so they cannot be retained there"))
+	if keeper, ok := b.(backend.MemoryKeeper); ok && keeper.HoldsProject(a.SandboxHost(), cfg) {
+		fmt.Fprintln(a.Err, ui.Err.Info.Render("  this sandbox keeps the project on its own disk too, so retaining them there would not save them"))
 		return
 	}
 	fmt.Fprintln(a.Err, ui.Err.Info.Render("  run /lid:memory-retain in the sandbox to keep them in .config/lid/memory/"))
@@ -45,7 +49,7 @@ func confirmMemoryLoss(a *app.App, b backend.Backend, cfg *config.Config) bool {
 	if len(files) == 0 {
 		return true
 	}
-	warnUnretainedMemory(a, cfg, files)
+	warnUnretainedMemory(a, b, cfg, files)
 	fmt.Fprint(a.Err, ui.Err.Info.Render("Replace it anyway? [y/N] "))
 	answer, entered := readAnswer(a.In)
 	if !entered {

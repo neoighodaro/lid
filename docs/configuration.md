@@ -122,12 +122,52 @@ sbx only, and ignored on nono. A second path for the project inside the sandbox,
 workspace: /workspace
 ```
 
-### `clone`
+### `clone`, `clone.enabled`
 
-sbx only. Work on a git clone on the sandbox's own disk instead of the host's shared copy. The agent's commits come back over the `sandbox-<name>` git remote rather than appearing in your editor. This is useful when a dev server churns files, because the shared mount can go stale under load. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+sbx only, off by default, and the recommended setup: `lid init` suggests it every time it writes a config. Work on a git clone on the sandbox's own disk instead of the host's shared copy.
+
+What it buys: the agent cannot write to your copy of the project, so nothing it leaves behind runs on your machine, and `lid start` stops warning that [the project folder is shared](backends.md#the-project-folder-is-shared). It also helps when a dev server churns files, because the shared mount can go stale under load.
+
+What it costs: the agent's edits don't appear live in your editor. Its work comes back as commits, and `lid git pull` moves your branch forward to them once you have looked. Files git ignores, like `.env`, are not in the clone unless [`clone.include`](#cloneinclude) lists them. The clone goes with the sandbox, so [retained memory](backends.md#keeping-memory-across-rebuilds) can't survive a rebuild.
+
+Removing the sandbox removes a clone, so lid copies its work into refs in your repository while a session runs. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+A clone keeps the agent from writing to your copy, not from reading it: your repository stays readable in the sandbox at `/run/sandbox/source`, ignored files such as `.env` included.
+
+Write it as `clone: true`, or as a block when there is more to say:
 
 ```yaml
-clone: true
+clone:
+  enabled: true
+  sync_interval: 2m
+  include:
+    - .env
+```
+
+### `clone.sync_interval`
+
+sbx only, with [`clone`](#clone-cloneenabled). How often lid copies the clone's work into your repository while a session runs. It defaults to `30s`, and takes any length of time from `10s` to `30m`. A shorter interval loses less when a sandbox is removed mid-session, and a longer one snapshots a large project less often. See [keeping a clone's work safe](backends.md#keeping-a-clones-work-safe).
+
+```yaml
+clone:
+  enabled: true
+  sync_interval: 2m
+```
+
+### `clone.include`
+
+sbx only, with [`clone`](#clone-cloneenabled). Files and folders to copy into the clone when the sandbox is created, for what git ignores and the project still needs, such as `.env`. Write each one relative to the project. Nothing outside the project or inside `.git` is accepted, and the copy is made inside the sandbox from its read-only view of your repository, so it cannot reach anything else on your machine.
+
+They are copied once, before [`scripts.on_create`](#scriptson_create) runs, so an install step can read them. A file that isn't in the project is skipped with a note. Later changes on your machine reach the sandbox only on `lid start --rebuild`, and the agent's changes to its copies stay in the sandbox: `lid git pull` brings back commits and tracked files, not ignored ones.
+
+The agent could already read these files at `/run/sandbox/source`, so listing one here gives it nothing new. It only puts the file where the project's tools look for it.
+
+```yaml
+clone:
+  enabled: true
+  include:
+    - .env
+    - storage/oauth-private.key
 ```
 
 ### `extra_workspaces`
@@ -146,13 +186,9 @@ extra_workspaces:
 
 A directory that does not exist on this machine is skipped with a warning rather than failing the start, so a shared `lid.yaml` can name a directory only some people have.
 
-To override the mounts on your own machine, put `extra_workspaces` in a `lid.local.yaml` beside `lid.yaml`. When it sets `extra_workspaces`, that list is used instead of the one in `lid.yaml`; without the key, or without the file, `lid.yaml`'s list applies as it is. `extra_workspaces` is the only key it takes. `lid init` gitignores it at the project root and in `.config/lid/`, and changing it takes `lid start --rebuild`.
+A `:rw` mount lets the agent leave files your machine may later run, so lid warns about each one when it starts. See [the project folder is shared](backends.md#the-project-folder-is-shared).
 
-```yaml
-# lid.local.yaml
-extra_workspaces:
-  - "~/Documents/• Screenshots"
-```
+To use your own mounts without changing the shared file, set `extra_workspaces` in [`lid.local.yaml`](#lidlocalyaml). Its list is used in place of this one.
 
 ### `resources.cpus`
 
@@ -182,7 +218,7 @@ Single files the agent may read.
 
 ### `paths.allow`
 
-Directories the agent may also write to.
+Directories the agent may also write to. lid lists them in the [shared folder warning](backends.md#the-project-folder-is-shared) when it starts.
 
 ### `paths.deny`
 
@@ -367,6 +403,31 @@ mcp:
   - my-server
 ```
 
+### `mcp_servers.name`, `mcp_servers.command`, `mcp_servers.args`
+
+sbx only, and ignored on nono. MCP servers lid registers with sbx for this sandbox alone, so you don't have to run `sbx mcp add` yourself, and so a server can be told which sandbox is calling it. Each entry has a `name`, the `command` to run and its `args`. `{sandbox}` in an argument becomes the sandbox's name, and `{project}` the project's path. That name comes from lid on your machine, not from the agent, so the server can trust it.
+
+```yaml
+mcp_servers:
+  - name: gaia
+    command: gaia
+    args: [mcp, --confirm-on-host, --sandbox, "{sandbox}"]
+```
+
+When the sandbox is created, lid registers each server as `lid-<sandbox>-<name>` and gives it to the agent beside the servers in [`mcp`](#mcp). A rebuild registers it again, so an edited command takes effect then. Two sandboxes get two registrations, even with the same config. Removing a sandbox leaves its registration behind; remove it with `sbx mcp rm lid-<sandbox>-<name>`.
+
+The command runs on your machine, outside the sandbox, with everything you can reach. The config that names it lives in the project, where an agent sharing the folder could edit it. So lid shows you the commands and asks before it registers them, and asks again whenever they change. The answer is kept in lid's cache directory, where the agent can't write it. Without a terminal, lid refuses commands nobody has approved.
+
+The approval covers the command line, not the files behind it, so lid keeps those files out of the agent's reach:
+
+- The `command` must be on your `PATH` or a full path. lid registers the full path it finds, and refuses one inside the project or any other folder the agent can write to, including a link there that points elsewhere.
+- An argument can't name a file in a folder the agent can write to, bare or as `--flag=value`. In a clone the project is not such a folder.
+- In a clone the server starts in the project folder. When the project is shared, it starts in a folder of lid's own, so a program that loads modules or config from where it starts can't pick up what the agent left. `{project}` in an argument becomes the project's path, for a server that needs to know it.
+
+A `name` is lowercase letters and digits. A name starting with `lid-` can't be listed under [`mcp`](#mcp), so one sandbox can't borrow the server registered for another.
+
+sbx takes the arguments as a comma-separated list, so an argument can't be empty or contain a comma.
+
 ### `supports_remote_control`
 
 sbx only, and ignored on nono. Says the project uses Claude Code's `/remote-control`. On every `lid start`, lid runs `sbx settings get claude.remoteControl` and warns when it is off. sbx supplies Remote Control credentials to sandboxes only while that setting is on, and without them `/remote-control` fails with `Remote Control server rejected the request (HTTP 403)`. The setting covers every sandbox on your host, so lid reports it and leaves turning it on to you:
@@ -436,3 +497,34 @@ backends:
 ```
 
 When a section sets `template`, keep `runtimes` and `scripts.on_start` out of the shared config.
+
+## Local overrides
+
+### `lid.local.yaml`
+
+A `lid.local.yaml` beside `lid.yaml` holds one person's overrides: your own directories, your own tools, the settings you don't want to impose on the team. `lid init` gitignores it at the project root and in `.config/lid/`.
+
+It takes the same keys as `lid.yaml`, apart from `name`. The name is the sandbox's, and the work lid saves from it is filed under it, so it is set in one place.
+
+- A list or a single value in the local file takes the place of the shared one. That lets you drop an entry as well as add one.
+- A map, such as `env` or `clone`, is merged key by key, with your values winning.
+- A key you leave out keeps the shared value.
+- Keys for one backend go under `backends:` here too. A top-level `clone` in the local file fails the same way it would in `lid.yaml` when the project also has a nono section.
+- `backend` picks your default backend. A backend named on the command line still wins.
+
+```yaml
+# lid.local.yaml
+backends:
+  sbx:
+    clone:
+      enabled: true
+      sync_interval: 10s
+      include:
+        - .env
+    extra_workspaces:
+      - ~/Developer/shared-lib
+```
+
+Changing it takes `lid start --rebuild` whenever the same change in `lid.yaml` would. `lid config` shows the merged result and names the keys the local file set.
+
+The file sits in the project, so an agent that shares the folder can write to it as it can to `lid.yaml`. It gets no extra trust: the questions lid asks before sharing folders or registering [`mcp_servers`](#mcp_serversname-mcp_serverscommand-mcp_serversargs) look at the merged config.

@@ -20,6 +20,31 @@ Use **nono** when you want the agent to use the tools already on your machine wi
 
 `lid init nono` writes a nono starter config. Every starter has a `backends:` section for both backends, so to try a project on the other backend without editing the config, run `lid start nono` or `lid start sbx`. lid remembers that choice for the project until `lid stop`. Keys that only one backend uses go under [`backends:`](configuration.md#backends).
 
+## The project folder is shared
+
+Unless you set it up otherwise, the agent can write to the project folder on your machine, and that includes `.git/`. Anything it leaves there runs as you, outside the sandbox, the next time you use Git in the folder, open it in an editor or run its scripts. A `.git/config` entry or a hook is enough, and a shell prompt that shows the branch runs Git for you. The sandbox itself is not broken by this, but your machine ends up running what the agent wrote.
+
+The same goes for every other host folder the agent can write to: an [`extra_workspaces`](configuration.md#extra_workspaces) entry ending in `:rw` on sbx, and each [`paths.allow`](configuration.md#pathsallow) grant on nono.
+
+`lid start`, `lid resume` and `lid shell` print a boxed warning that lists those folders, every time there are any. The first time, in a terminal, lid also asks whether to continue. It remembers a yes for that project and that list of folders, so it asks again only when the list changes. The answer is kept in lid's cache directory on your machine, where the agent can't write it. Without a terminal, lid warns and carries on.
+
+To close it on sbx, set [`clone: true`](configuration.md#clone-cloneenabled) and leave `:rw` off your extra workspaces. The agent then works on its own copy, and its work reaches you only as commits, which bring no hooks or config with them. [`lid git pull`](#bringing-the-agents-work-into-your-branch) moves your branch forward to them once you have looked. nono always works in the project itself, so it has no equivalent.
+
+A clone stops the agent writing to your copy, not reading it. Your repository is still mounted read-only in the sandbox at `/run/sandbox/source`, so files git ignores, such as `.env`, are not in the clone but can be read there. [`clone.include`](configuration.md#cloneinclude) copies the ones the project needs into the clone. Keep secrets the agent shouldn't see out of the project folder.
+
+## Credentials the agent can use
+
+A token for GitHub or GitLab that can write lets the agent push, merge and tag in your name. That holds in a clone too, and it goes around any approval step you have put in front of the agent, such as an MCP server that asks you before it pushes.
+
+`lid start`, `lid resume` and `lid shell` add a warning to the same box when they find one:
+
+- a variable in [`env`](configuration.md#env) or [`env_file`](configuration.md#env_file) whose name looks like a Git host's token, such as `GITLAB_TOKEN`, `GH_TOKEN` or `GITHUB_PAT`
+- on sbx, a `github` secret that sbx holds for every sandbox or for this one. The token never enters the sandbox, but sbx signs the agent's requests to GitHub with it, which comes to the same thing
+
+The warning is a hint, not a check. lid sees names, not what a token is allowed to do, so it warns about a read-only token too. It says nothing about a token under a name it doesn't recognise, one a script fetches, or one already inside the sandbox. No warning does not mean the agent has no token.
+
+To be safe, give the sandbox a read-only token, or none, and set a write token only for the moment you need it. `sbx secret rm` removes one sbx holds.
+
 ## Inside the sandbox
 
 Both backends set these variables for the agent, so scripts and tools can tell they are sandboxed:
@@ -41,8 +66,66 @@ Install Docker Sandboxes from <https://docs.docker.com/ai/sandboxes/>.
 - The agent's memory lives in the sandbox, so a rebuild loses it unless it is retained. See [Keeping memory across rebuilds](#keeping-memory-across-rebuilds).
 - `lid network allow <host>` opens a host on the running sandbox, and `--persist` saves it to the config.
 - After your Mac wakes, sbx can deny every mount with `mount policy denied` until it refreshes its policy. When lid sees this on an existing sandbox, it runs `sbx policy refresh` and tries once more. If the mounts are still denied, check `sbx login`.
-- `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote.
+- `clone: true` keeps the project on the sandbox's own disk. The agent's commits then come back over the `sandbox-<name>` git remote. lid also copies the work into your repository as it goes. See [Keeping a clone's work safe](#keeping-a-clones-work-safe).
 - With [`herdr.panes`](configuration.md#herdrpanes), the sandbox reaches lid's pane listener through `host.docker.internal`, using a network rule lid adds for the session and removes afterwards.
+
+### Keeping a clone's work safe
+
+With [`clone: true`](configuration.md#clone-cloneenabled) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:
+
+- While a session started by `lid start` or `lid resume` runs, lid copies the work out every 30 seconds, and once more when the session ends. [`clone.sync_interval`](configuration.md#clonesync_interval) changes how often, between `10s` and `30m`.
+- `lid git sync` does it on demand.
+- `lid start --rebuild`, `lid shell --rebuild` and `lid restart` do it before they replace the sandbox. If it fails, `--rebuild` asks before going ahead, and `lid restart` says so before its own question.
+
+`lid start`, `lid resume` and `lid shell` print a boxed warning every time they enter a clone sandbox, saying that the work lives only there and where lid copies it. When a start has more than one warning, such as a clone with a writable extra workspace, they share one box. A copy that fails before a sandbox is replaced gets a boxed warning too. When lid removes a clone sandbox it leaves out sbx's own paragraph about lost commits, because by then lid has copied the work out or told you it could not.
+
+Each copy fetches the sandbox's branches, plus a snapshot of everything the agent has not committed, into refs of lid's own:
+
+```
+refs/lid/<name>/<instance>/heads/<branch>   the sandbox's branches
+refs/lid/<name>/<instance>/wip              its uncommitted changes, as a commit on top of its HEAD
+```
+
+`<instance>` is the time the sandbox was first synced, so a sandbox created later under the same name never overwrites the refs of the one before it. Nothing is checked out and none of your branches move, and a fetch brings no hooks or config with it. To get work back:
+
+```sh
+git for-each-ref refs/lid/                                  # what was kept
+git log refs/lid/api/20261229-101500/heads/main             # the agent's commits
+git switch -c rescued refs/lid/api/20261229-101500/wip      # its last state, uncommitted changes included
+```
+
+### Bringing the agent's work into your branch
+
+The copies above are a safety net, and they leave your branches alone. To take the agent's commits, run `lid git pull` on the branch that should receive them:
+
+- It copies the work out first, then lists the commits your branch does not have.
+- It names any changed file your machine runs or obeys without being asked, such as a `Makefile`, `package.json`, `.envrc`, editor and CI configuration, or lid's own config. Read those before running anything.
+- It asks, then fast-forwards. It never merges: when your branch has commits of its own, it stops and leaves the merge to you. `--yes` skips the question.
+- `--uncommitted` also makes your working tree match what the agent has not committed, as unstaged changes. It refuses when your working tree has changes of its own, or when one of your untracked files would be overwritten.
+- When the sandbox is gone, it uses the last copy lid kept.
+
+lid never does this on its own. The agent's code reaches your folder only when you bring it, so that you can look first. When a session ends, lid says how many commits and uncommitted files are waiting.
+
+With the Claude agent, lid also tells the agent that it works in a clone: that you can't see its files, that it should commit and ask you to run `lid git pull`, and that your repository is readable at `/run/sandbox/source` for your newer commits and for ignored files such as `.env`.
+
+What this can't save:
+
+- Work since the last copy, when a sandbox is removed in the middle of a session.
+- Files git ignores, such as `.env` and `node_modules`.
+- Work in a sandbox nobody ran `lid` against, for example one attached to with `sbx run`. Run `lid git sync` before removing it.
+- Worktrees the agent added in the sandbox: their commits are kept, but only the main worktree's uncommitted changes are.
+
+A copy can't hang lid. Each one gives up after two minutes, whether the sandbox stopped answering or the fetch stalled, and lid says so and carries on. The next copy starts from scratch.
+
+Copies don't pile up either:
+
+- Uncommitted work lives in a single `wip` ref that each copy moves. Earlier snapshots become unreachable, and git's own housekeeping collects them, in the sandbox and in your repository.
+- Each sandbox gets one set of refs. When a session ends, and on `lid git sync`, lid deletes the refs of earlier sandboxes whose work your own branches already hold. A sandbox's remote-tracking branches don't count, because `sbx rm` deletes them.
+- A copy that holds anything your branches don't, such as an unmerged commit or uncommitted changes, stays until you delete it with `git update-ref -d <ref>`.
+
+Git checks every object it fetches from the sandbox, and a copy never brings the sandbox's tags or submodules with it.
+
+`refs/lid/` is for your machine only. An ordinary `git push` leaves it behind, but `git push --mirror` publishes every ref, and that would include the agent's uncommitted work. Delete the copies first, or push the branches you mean to.
 
 ### Keeping memory across rebuilds
 
@@ -53,7 +136,7 @@ With the Claude agent, every image lid builds includes a `lid` plugin with two s
 - When a session starts and `.config/lid/memory/` holds memory, a hook tells the agent to ask you straight away whether to restore it.
 - Before `lid start --rebuild` or `lid shell --rebuild` replaces a sandbox, lid checks for memory that no retained copy matches. If it finds any, lid asks before going ahead. `lid restart` puts the same warning in its own question, and `lid restart --force` prints the warning and then goes ahead.
 
-With `clone: true` the project lives in the sandbox too, so memory cannot be retained there. A custom `template` gets neither the plugin nor the helper.
+A sandbox created with `clone: true` keeps the project on its own disk, so memory retained there goes with it, and lid says so in place of pointing at `/lid:memory-retain`. A sandbox that still shares the folder can retain its memory before a rebuild turns it into a clone. A custom `template` gets neither the plugin nor the helper.
 
 ### On Windows
 

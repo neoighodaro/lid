@@ -148,6 +148,12 @@ backends:
   # For 'lid start sbx', which runs the agent in a container image lid builds.
   # See https://github.com/neoighodaro/lid/blob/main/docs/configuration.md
   sbx:
+    # Recommended setup on sbx. Work on a git clone kept on the sandbox's own
+    # disk, so the agent cannot write to your copy of the project. Its edits
+    # don't appear live in your editor: its commits come back over the
+    # 'sandbox-<name>' git remote. nono has no equivalent.
+    # clone: true
+
     # System packages, installed with apt-get.
     packages:
       # - ripgrep

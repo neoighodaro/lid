@@ -115,6 +115,10 @@ func provisionSandbox(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *co
 		return backend.Provisioned{}, err
 	}
 
+	if err := confirmHostServers(a, cfg); err != nil {
+		return backend.Provisioned{}, err
+	}
+
 	provisioned, err := b.Provision(a.SandboxHost(), cfg, opts)
 	if err != nil {
 		return backend.Provisioned{}, err
