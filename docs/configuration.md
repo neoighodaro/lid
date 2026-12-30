@@ -358,8 +358,20 @@ Merged into Claude Code's `settings.json` on sbx. On nono, lid merges them into 
 ```yaml
 claude:
   settings:
+    model: opus
+    effortLevel: medium
     alwaysThinkingEnabled: true
+    permissions:
+      deny:
+        - "Read(./.env)"
 ```
+
+On sbx, `lid init` turns two settings on, under `backends.sbx`. Delete either to get Claude Code's own behaviour back:
+
+- `disableClaudeAiConnectors: true` keeps the connectors on your claude.ai account, such as mail and chat, out of the sandbox. They work through Anthropic's servers, so `network` doesn't limit them.
+- `permissions.deny: ["Read(./.env)"]` keeps Claude from opening `.env` and putting your keys in its context.
+
+Write a permission rule's path without quotes of its own: `Read(".env")` matches nothing, so the file stays readable. A deny rule stops Claude's own Read tool, not a shell command that reads the file.
 
 ### `claude.plugins.marketplaces`
 

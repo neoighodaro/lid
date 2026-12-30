@@ -70,10 +70,16 @@ handoff:
 # Claude Code settings for this project. On nono, lid merges them into the
 # project's .claude/settings.local.json when that file is already there, and
 # its values win over what the file says. lid never creates the file, and never
-# touches the settings in your own home.
+# touches the settings in your own home. A deny rule on a file stops Claude's
+# own Read tool, not a shell command that reads it.
 claude:
   settings:
+    # model: opus
+    # effortLevel: medium
     # alwaysThinkingEnabled: true
+    # permissions:
+    #   deny:
+    #     - "Read(./.env)"
 
 # Warn at start when sbx would refuse Claude Code's /remote-control, and say
 # how to turn it on. sbx only: on nono, Remote Control needs no setup.
@@ -166,3 +172,16 @@ backends:
     # Host directories mounted beside the project, read-only unless they end in :rw.
     extra_workspaces:
       # - ~/Developer/shared-lib
+
+    claude:
+      settings:
+        # Keep the connectors on your claude.ai account, such as mail and
+        # chat, out of the sandbox. They work through Anthropic's servers, so
+        # the network allowlist above does not limit them.
+        disableClaudeAiConnectors: true
+
+        # Keep Claude from opening .env and putting your keys in its context.
+        # A shell command in the sandbox can still read the file.
+        permissions:
+          deny:
+            - "Read(./.env)"

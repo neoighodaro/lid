@@ -84,8 +84,10 @@ claude:
   # dark-daltonized, light-daltonized - or a path to a theme file to install.
   # theme: dark
 
-  # Merged into the agent's settings.json.
+  # Merged into the agent's settings.json, with the ones under 'backends:'.
   settings:
+    # model: opus
+    # effortLevel: medium
     # alwaysThinkingEnabled: true
 
 # Name for the terminal tab lid starts in, set for each terminal.
@@ -193,6 +195,18 @@ backends:
     #   Project-specific instructions here.
 
     claude:
+      settings:
+        # Keep the connectors on your claude.ai account, such as mail and
+        # chat, out of the sandbox. They work through Anthropic's servers, so
+        # the network allowlist above does not limit them.
+        disableClaudeAiConnectors: true
+
+        # Keep Claude from opening .env and putting your keys in its context.
+        # A shell command in the sandbox can still read the file.
+        permissions:
+          deny:
+            - "Read(./.env)"
+
       plugins:
         marketplaces:
           # - anthropics/claude-plugins-official
