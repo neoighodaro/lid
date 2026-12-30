@@ -2,6 +2,7 @@ package update
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -34,7 +35,35 @@ func VerifyChecksum(checksums []byte, name string, data []byte) error {
 	return nil
 }
 
-func ExtractBinary(tarball []byte) ([]byte, error) {
+// ExtractBinary takes lid out of a release asset: lid.exe from a Windows zip,
+// lid from a tarball.
+func ExtractBinary(asset string, archive []byte) ([]byte, error) {
+	if strings.HasSuffix(asset, ".zip") {
+		return extractFromZip(archive)
+	}
+	return extractFromTarball(archive)
+}
+
+func extractFromZip(archive []byte) ([]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range reader.File {
+		if file.FileInfo().IsDir() || path.Base(file.Name) != "lid.exe" {
+			continue
+		}
+		body, err := file.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer body.Close()
+		return io.ReadAll(io.LimitReader(body, maxBinary))
+	}
+	return nil, fmt.Errorf("the archive holds no lid.exe")
+}
+
+func extractFromTarball(tarball []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(tarball))
 	if err != nil {
 		return nil, err

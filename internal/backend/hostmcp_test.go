@@ -11,6 +11,20 @@ import (
 
 const gaiaServer = "name: api\nmcp_servers:\n  - name: gaia\n    command: gaia\n    args: [mcp, --confirm-on-host, --sandbox, \"{sandbox}\"]\n"
 
+// ownCache points os.UserCacheDir at a folder of the test's own.
+func ownCache(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("LocalAppData", filepath.Join(home, "AppData"))
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cache
+}
+
 func TestSbxRegistersItsOwnMCPServerUnderTheSandboxsName(t *testing.T) {
 	f := &sbxFake{}
 	cfg := sbxCfg(t, "clone: true\n"+gaiaServer)
@@ -19,7 +33,11 @@ func TestSbxRegistersItsOwnMCPServerUnderTheSandboxsName(t *testing.T) {
 		t.Fatalf("Provision: %v", err)
 	}
 
-	if !f.ran("sbx mcp add lid-api-gaia --command /usr/local/bin/gaia --args=mcp,--confirm-on-host,--sandbox,api --dir " + cfg.ProjectDir) {
+	program, err := filepath.Abs("/usr/local/bin/gaia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ran("sbx mcp add lid-api-gaia --command " + program + " --args=mcp,--confirm-on-host,--sandbox,api --dir " + cfg.ProjectDir) {
 		t.Errorf("calls:\n%s\nwant the server registered with the sandbox's name filled in", f.lines())
 	}
 	if !f.ran("sbx create", "--static-mcp lid-api-gaia ") {
@@ -31,7 +49,7 @@ func TestSbxRegistersItsOwnMCPServerUnderTheSandboxsName(t *testing.T) {
 }
 
 func TestSbxReplacesARegistrationLeftByAnEarlierSandbox(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	ownCache(t)
 	f := &sbxFake{mcp: []string{"lid-api-gaia", "context7"}}
 	cfg := sbxCfg(t, gaiaServer+"mcp:\n  - context7\n")
 
@@ -110,7 +128,7 @@ func TestSbxFindsNoCredentialsWhenThereAreNone(t *testing.T) {
 func TestSbxRefusesAnMCPServerWhoseProgramIsInTheProject(t *testing.T) {
 	f := &sbxFake{}
 	cfg := sbxCfg(t, "name: api\n")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	ownCache(t)
 	cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: filepath.Join(cfg.ProjectDir, "bin", "gaia")}}
 
 	_, err := Get(config.BackendSbx).Provision(f.host(), cfg, Options{})
@@ -129,7 +147,7 @@ func TestSbxRefusesAProgramReachedThroughALinkInTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, clone := range []string{"", "clone: true\n"} {
-		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		ownCache(t)
 		f := &sbxFake{}
 		cfg := sbxCfg(t, "name: api\n"+clone)
 		link := filepath.Join(cfg.ProjectDir, "gaia")
@@ -145,8 +163,7 @@ func TestSbxRefusesAProgramReachedThroughALinkInTheProject(t *testing.T) {
 }
 
 func TestSbxStartsAServerOutsideAProjectTheAgentCanWriteTo(t *testing.T) {
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
+	cache := ownCache(t)
 	f := &sbxFake{}
 	cfg := sbxCfg(t, "name: api\nmcp_servers:\n  - name: gaia\n    command: gaia\n    args: [mcp, --project, \"{project}\"]\n")
 
@@ -161,7 +178,7 @@ func TestSbxStartsAServerOutsideAProjectTheAgentCanWriteTo(t *testing.T) {
 
 func TestSbxRefusesToHandAServerAFileTheAgentCanWrite(t *testing.T) {
 	for _, arg := range []string{"%s/server.js", "--config=%s/gaia.json"} {
-		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		ownCache(t)
 		f := &sbxFake{}
 		cfg := sbxCfg(t, "name: api\n")
 		cfg.MCPServers = []config.MCPServer{{Name: "gaia", Command: "node", Args: []string{strings.Replace(arg, "%s", "{project}", 1)}}}
@@ -181,7 +198,7 @@ func TestSbxRefusesToHandAServerAFileTheAgentCanWrite(t *testing.T) {
 
 func TestSbxTellsAServerWhetherItsSandboxIsAClone(t *testing.T) {
 	for clone, want := range map[string]string{"": "shared", "clone: true\n": "clone"} {
-		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		ownCache(t)
 		f := &sbxFake{}
 		cfg := sbxCfg(t, "name: api\n"+clone+"mcp_servers:\n  - name: gaia\n    command: gaia\n    args: [mcp, --mode, \"{mode}\"]\n")
 

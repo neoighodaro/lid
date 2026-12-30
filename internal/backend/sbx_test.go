@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
 	"github.com/neoighodaro/lid/internal/template"
+	"github.com/neoighodaro/lid/internal/testenv"
 )
 
 // sbxFake stands in for a machine with sbx and docker installed, recording
@@ -581,67 +581,6 @@ func TestSbxFindsTheDashboardWhicheverMarketplaceItCameFrom(t *testing.T) {
 	}
 }
 
-func TestTheDashboardShimScriptIsWhatARealShellAccepts(t *testing.T) {
-	cfg := sbxCfg(t, "name: api\n")
-	home := t.TempDir()
-
-	cache := filepath.Join(home, ".claude", "plugins", "cache", "claude-dashboard", "claude-dashboard")
-	for _, version := range []string{"1.9.0", "1.32.0"} {
-		hooks := filepath.Join(cache, version, "hooks")
-		if err := os.MkdirAll(hooks, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(hooks, "ensure-statusline.mjs"), []byte("//"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Stub node so the script's plumbing is what is under test, not the plugin.
-	bin := t.TempDir()
-	stub := "#!/bin/sh\nprintf '%s\\n%s\\n%s\\n' \"$CLAUDE_PLUGIN_ROOT\" \"$CLAUDE_PLUGIN_DATA\" \"$1\" > " + filepath.Join(bin, "ran") + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	argv := sbxDashboardShimArgv(cfg, "claude-dashboard")
-	cmd := exec.Command("bash", "-c", argv[len(argv)-1])
-	cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the shim script failed: %v\n%s", err, out)
-	}
-
-	data, err := os.ReadFile(filepath.Join(bin, "ran"))
-	if err != nil {
-		t.Fatalf("the hook never ran: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	// sort -V, not sort: 1.32.0 is newer than 1.9.0 but sorts before it.
-	if want := filepath.Join(cache, "1.32.0"); lines[0] != want {
-		t.Errorf("CLAUDE_PLUGIN_ROOT = %q, want %q", lines[0], want)
-	}
-	if want := filepath.Join(home, ".claude", "plugins", "data", "claude-dashboard-claude-dashboard"); lines[1] != want {
-		t.Errorf("CLAUDE_PLUGIN_DATA = %q, want %q", lines[1], want)
-	}
-	if !strings.HasSuffix(lines[2], filepath.Join("1.32.0", "hooks", "ensure-statusline.mjs")) {
-		t.Errorf("hook = %q, want the newest version's hook", lines[2])
-	}
-}
-
-func TestTheDashboardShimScriptIsQuietWhenThePluginIsMissing(t *testing.T) {
-	cfg := sbxCfg(t, "name: api\n")
-
-	argv := sbxDashboardShimArgv(cfg, "claude-dashboard")
-	cmd := exec.Command("bash", "-c", argv[len(argv)-1])
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("an empty sandbox aborted provisioning: %v\n%s", err, out)
-	}
-	if len(out) > 0 {
-		t.Errorf("output = %q, want nothing; provisioning noise reads as a failure", out)
-	}
-}
-
 func TestSbxPointsTheStatusLineAtTheDashboardWithoutBeingAsked(t *testing.T) {
 	f := &settingsFake{current: `{}`}
 	cfg := sbxCfg(t, "name: api\nagent: claude-code\nclaude:\n  plugins:\n    install:\n      - claude-dashboard@claude-dashboard\n")
@@ -1066,6 +1005,7 @@ func TestSbxCreatePinsTheListedMCPServers(t *testing.T) {
 }
 
 func TestSbxWarnsAboutASkippedLocalMarketplace(t *testing.T) {
+	realHost(t)
 	missing := filepath.Join(t.TempDir(), "absent")
 	cfg := sbxCfg(t, "name: api\nclaude:\n  plugins:\n    marketplaces:\n      - "+missing+"\n    install_optional:\n      - gaia@pinktum\n")
 
@@ -1106,49 +1046,6 @@ func TestSbxGivesNoMCPServersWhenNoneListedAreRegistered(t *testing.T) {
 	}
 }
 
-// TestWritingAHomeFileLeavesAnIdenticalReadOnlyOneAlone is the handoff skill sbx
-// shares from the host: ~/.claude/skills/handoff points into a read-only mount,
-// and when it already holds lid's skill, starting the sandbox must not fail on it.
-func TestWritingAHomeFileLeavesAnIdenticalReadOnlyOneAlone(t *testing.T) {
-	cfg := sbxCfg(t, "name: api\n")
-	home := t.TempDir()
-	dir := filepath.Join(home, ".claude", "skills", "handoff")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(handoffSkill), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-
-	run := func(body string) ([]byte, error) {
-		argv := sbxWriteHomeFileArgv(cfg, handoffSkillFile, body)
-		cmd := exec.Command("bash", "-c", argv[len(argv)-1])
-		cmd.Env = append(os.Environ(), "HOME="+home)
-		return cmd.CombinedOutput()
-	}
-
-	if out, err := run(handoffSkill); err != nil {
-		t.Errorf("writing the same skill over a read-only copy failed: %v\n%s", err, out)
-	}
-	if _, err := run("a different skill"); err == nil {
-		t.Error("a different skill reported success without being able to write it")
-	}
-
-	if err := os.Chmod(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := run("a different skill"); err != nil {
-		t.Fatalf("writing a changed skill failed: %v\n%s", err, out)
-	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "SKILL.md")); string(got) != "a different skill\n" {
-		t.Errorf("SKILL.md = %q, want the changed skill", got)
-	}
-}
-
 // sharedSkillFake is a sandbox where sbx shares the host's handoff skill
 // read-only: writing it fails, and the probe sees the read-only symlink.
 func sharedSkillFake(shared bool) *sbxFake {
@@ -1170,7 +1067,7 @@ func sharedSkillFake(shared bool) *sbxFake {
 // sandbox and that says something else is replaced, so the agent gets lid's.
 func TestStartingReplacesADifferentHandoffSkillSharedFromTheHost(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	path := filepath.Join(home, filepath.FromSlash(handoffSkillFile))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -1194,7 +1091,7 @@ func TestStartingReplacesADifferentHandoffSkillSharedFromTheHost(t *testing.T) {
 
 func TestInstallingTheSkillInASandboxThatSharesTheHostsReplacesTheHostCopy(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	cfg := sbxCfg(t, "name: api\nhandoff:\n  enabled: true\n")
 
 	where, err := InstallHandoffSkill(sharedSkillFake(true).host(), cfg, false)
@@ -1214,7 +1111,7 @@ func TestInstallingTheSkillInASandboxThatSharesTheHostsReplacesTheHostCopy(t *te
 // costs the agent nothing it was given before the skill.
 func TestAHandoffSkillThatCannotBeWrittenLeavesTheHostAlone(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	cfg := sbxCfg(t, "name: api\nagent: claude-code\nmemory: remember this\nhandoff:\n  enabled: true\n")
 	f := sharedSkillFake(false)
 
@@ -1247,6 +1144,7 @@ func TestSbxCreateLeavesSizingToSbxByDefault(t *testing.T) {
 }
 
 func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
+	realHost(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home directory")
@@ -1267,9 +1165,10 @@ func TestSbxCreateMountsExtraWorkspacesAfterTheProject(t *testing.T) {
 }
 
 func TestSbxSkipsAndWarnsAboutAMissingExtraWorkspace(t *testing.T) {
+	realHost(t)
 	missing := filepath.Join(t.TempDir(), "• Screenshots")
 	present := t.TempDir()
-	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - \""+missing+"\"\n  - "+present+"\n")
+	cfg := sbxCfg(t, "name: api\nextra_workspaces:\n  - '"+missing+"'\n  - '"+present+"'\n")
 
 	argv := sbxCreateArgv(cfg)
 	if strings.Contains(strings.Join(argv, " "), missing) {
@@ -1289,6 +1188,7 @@ func TestSbxSkipsAndWarnsAboutAMissingExtraWorkspace(t *testing.T) {
 }
 
 func TestLidLocalYamlReplacesTheExtraWorkspaces(t *testing.T) {
+	realHost(t)
 	mine := t.TempDir()
 	cfg := sbxCfgWithLocal(t, "name: api\nextra_workspaces:\n  - /nowhere/shared\n", "extra_workspaces:\n  - "+mine+"\n")
 

@@ -1599,13 +1599,13 @@ func TestParseExtraWorkspace(t *testing.T) {
 		"/data:/workspace/data:ro": {Host: "/data", Sandbox: "/workspace/data", ReadOnly: true},
 		"/data:/workspace/data:rw": {Host: "/data", Sandbox: "/workspace/data"},
 	} {
-		got, err := ParseExtraWorkspace(entry)
+		got, err := ParseExtraWorkspaceFor("linux", entry)
 		if err != nil || got != want {
 			t.Errorf("ParseExtraWorkspace(%q) = %+v, %v; want %+v", entry, got, err, want)
 		}
 	}
 	for _, entry := range []string{"", "docs", "/data:workspace", "/a:/b:/c", "/data:ro:rw"} {
-		if _, err := ParseExtraWorkspace(entry); err == nil {
+		if _, err := ParseExtraWorkspaceFor("linux", entry); err == nil {
 			t.Errorf("ParseExtraWorkspace(%q) succeeded, want an error", entry)
 		}
 	}
@@ -1613,7 +1613,7 @@ func TestParseExtraWorkspace(t *testing.T) {
 
 func TestExtraWorkspaceArgExpandsHome(t *testing.T) {
 	w := ExtraWorkspace{Host: "~/docs", Sandbox: "/workspace/docs", ReadOnly: true}
-	if got := w.Arg("/Users/neo"); got != "/Users/neo/docs:/workspace/docs:ro" {
+	if got, want := w.Arg("/Users/neo"), filepath.Join("/Users/neo", "docs")+":/workspace/docs:ro"; got != want {
 		t.Errorf("Arg = %q", got)
 	}
 }

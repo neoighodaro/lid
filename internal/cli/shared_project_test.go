@@ -2,14 +2,22 @@ package cli
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/neoighodaro/lid/internal/hostos"
 )
 
 const sharedProjectWarning = "can write to this folder on your machine"
 
 func unboxed(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", " ")), " ")
+}
+
+// names reports whether s holds path, which a box may have wrapped.
+func names(s, path string) bool {
+	return strings.Contains(strings.ReplaceAll(unboxed(s), " ", ""), strings.ReplaceAll(path, " ", ""))
 }
 
 func TestStartWarnsLoudlyThatTheSandboxSharesTheProject(t *testing.T) {
@@ -146,6 +154,7 @@ func TestStartAsksAgainWhenAnotherFolderBecomesWritable(t *testing.T) {
 }
 
 func TestStartWarnsAboutAWritableExtraWorkspaceEvenOnAClone(t *testing.T) {
+	t.Cleanup(hostos.Set(runtime.GOOS))
 	extra := t.TempDir()
 	readOnly := t.TempDir()
 	dir := sharedSbxProject(t, "name: api\nclone: true\nextra_workspaces:\n  - "+extra+":rw\n  - "+readOnly+"\n")
@@ -154,10 +163,10 @@ func TestStartWarnsAboutAWritableExtraWorkspaceEvenOnAClone(t *testing.T) {
 	res := runSbxStart(t, dir, h, "start")
 
 	said := unboxed(res.err)
-	if !strings.Contains(said, sharedProjectWarning) || !strings.Contains(said, extra) {
+	if !strings.Contains(said, sharedProjectWarning) || !names(res.err, extra) {
 		t.Fatalf("nothing names the writable mount:\n%s", res.err)
 	}
-	if strings.Contains(said, readOnly) || strings.Contains(said, dir) {
+	if names(res.err, readOnly) || names(res.err, dir) {
 		t.Errorf("named a folder the agent cannot write to:\n%s", res.err)
 	}
 	if !strings.Contains(said, "':rw'") {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +21,7 @@ import (
 	"github.com/neoighodaro/lid/internal/backend"
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/herdr"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/panes"
 	"github.com/neoighodaro/lid/internal/ui"
 	"github.com/spf13/cobra"
@@ -38,11 +38,17 @@ curl -fsS -X POST %s/panes -H 'Authorization: Bearer %s' -H 'Content-Type: appli
 The pane runs the command inside this same sandbox, in the project directory, and the user can take it over. You cannot read its output; if you need it, run the command as '<cmd> 2>&1 | tee .lid-pane.log' and read that file.
 Only open a pane when the user asks for one.`
 
+const panesUnsupported = "panes are not supported on Windows"
+
 func panesWanted(a *app.App, cfg *config.Config) bool {
 	if !cfg.Herdr.Panes || a.Herdr.TerminalID == "" {
 		return false
 	}
-	if !config.IsClaudeAgent(cfg.Agent) {
+	switch {
+	case hostos.IsWindows():
+		fmt.Fprintln(a.Err, ui.Err.Info.Render("herdr.panes is on, but "+panesUnsupported))
+		return false
+	case !config.IsClaudeAgent(cfg.Agent):
 		fmt.Fprintln(a.Err, ui.Err.Warn.Render("herdr.panes is on, but the agent is "+cfg.Agent+" and only claude-code can open panes"))
 		return false
 	}
@@ -447,14 +453,6 @@ func removeLeftoverPaneRules(a *app.App, b backend.Backend, cfg *config.Config, 
 			os.Remove(record)
 		}
 	}
-}
-
-func alive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // removeLeftoverPaneFiles clears what dead sessions left, without creating

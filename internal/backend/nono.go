@@ -14,6 +14,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/panes"
 )
 
@@ -158,6 +159,9 @@ type nono struct{}
 func (nono) Name() string { return config.BackendNono }
 
 func (nono) EnsureAvailable(h Host) error {
+	if hostos.IsWindows() {
+		return NonoOnWindows()
+	}
 	if _, err := h.lookPath("nono"); err != nil {
 		return failure.New("nono is not installed").
 			WithFix("install it from https://nono.sh, or set 'backend: %s' to use a container instead", config.BackendSbx)

@@ -60,78 +60,6 @@ func wantFailure(t *testing.T, err error) *failure.Error {
 	return f
 }
 
-func TestEnsureAvailableSaysHowToInstallNonoWhenItIsMissing(t *testing.T) {
-	h := &fakeHost{missing: true}
-
-	f := wantFailure(t, Get("nono").EnsureAvailable(h.host()))
-
-	if f.Fix == "" {
-		t.Errorf("nothing tells the user how to get nono: %+v", f)
-	}
-	if len(h.calls) != 0 {
-		t.Errorf("ran %v with no nono installed", h.calls)
-	}
-}
-
-func TestEnsureAvailableRejectsANonoTooOldForTheProfilesLidWrites(t *testing.T) {
-	h := &fakeHost{version: "nono 0.40.0"}
-
-	f := wantFailure(t, Get("nono").EnsureAvailable(h.host()))
-
-	if !strings.Contains(f.What, "0.40.0") {
-		t.Errorf("the error does not name the version found: %+v", f)
-	}
-	if !strings.Contains(f.Fix, "update") {
-		t.Errorf("the fix does not say to update: %+v", f)
-	}
-}
-
-func TestEnsureAvailableAcceptsASupportedNono(t *testing.T) {
-	h := &fakeHost{version: "nono 0.74.0"}
-
-	if err := Get("nono").EnsureAvailable(h.host()); err != nil {
-		t.Fatalf("EnsureAvailable: %v", err)
-	}
-}
-
-func TestProvisionWritesTheProfileWhereNonoCanBeGivenIt(t *testing.T) {
-	cfg := cfgFor(t, "name: lid\nruntimes:\n  node: 22\n")
-	h := &fakeHost{}
-
-	got, err := Get("nono").Provision(h.host(), cfg, Options{})
-	if err != nil {
-		t.Fatalf("Provision: %v", err)
-	}
-
-	if !got.Changed {
-		t.Error("Changed = false on the first provision")
-	}
-	body, readErr := os.ReadFile(got.Path)
-	if readErr != nil {
-		t.Fatalf("no profile at %s: %v", got.Path, readErr)
-	}
-	if !strings.Contains(string(body), "node_runtime") {
-		t.Errorf("the written profile is not the rendered one:\n%s", body)
-	}
-	if dir := filepath.Dir(got.Path); dir != cfg.KitDir() {
-		t.Errorf("profile written to %s, want it under the kit dir %s", dir, cfg.KitDir())
-	}
-}
-
-func TestProvisionHasNonoValidateTheProfileItWrote(t *testing.T) {
-	cfg := cfgFor(t, "name: lid\n")
-	h := &fakeHost{}
-
-	got, err := Get("nono").Provision(h.host(), cfg, Options{})
-	if err != nil {
-		t.Fatalf("Provision: %v", err)
-	}
-
-	if !h.ran("nono", "profile", "validate", got.Path) {
-		t.Errorf("nothing validated the profile lid wrote: %v", h.calls)
-	}
-}
-
 func TestProvisionLeavesAnUnchangedProfileAlone(t *testing.T) {
 	cfg := cfgFor(t, "name: lid\n")
 	b := Get("nono")
@@ -178,20 +106,6 @@ func TestProvisionRewritesAProfileLeftBehindByAnOlderConfig(t *testing.T) {
 	}
 }
 
-func TestProvisionReportsWhatNonoSaidWhenItRejectsTheProfile(t *testing.T) {
-	cfg := cfgFor(t, "name: lid\n")
-	h := &fakeHost{reject: "Error: unknown group 'node_runtime'\n"}
-
-	f := wantFailure(t, func() error {
-		_, err := Get("nono").Provision(h.host(), cfg, Options{})
-		return err
-	}())
-
-	if !strings.Contains(f.What+f.Fix, "unknown group") {
-		t.Errorf("nono's own complaint is nowhere in the error: %+v", f)
-	}
-}
-
 func TestStartArgvRunsTheAgentUnderTheProfile(t *testing.T) {
 	cfg := cfgFor(t, "name: lid\n")
 
@@ -214,23 +128,6 @@ func TestStartArgvRunsTheAgentUnderTheProfile(t *testing.T) {
 	}
 }
 
-func TestStartArgvHandsTheShellAgentToNonoShell(t *testing.T) {
-	cfg := cfgFor(t, "name: lid\nagent: shell\n")
-
-	argv, err := Get("nono").StartArgv(cfg, "/tmp/nono.jsonc", nil)
-	if err != nil {
-		t.Fatalf("StartArgv: %v", err)
-	}
-
-	got := strings.Join(argv, " ")
-	if !strings.HasPrefix(got, "nono shell ") {
-		t.Errorf("argv = %q, want it to start an interactive shell", got)
-	}
-	if strings.Contains(got, " -- ") {
-		t.Errorf("argv = %q, want no command after the separator", got)
-	}
-}
-
 func TestStartArgvLeavesTheAuditTrailOffUnlessAsked(t *testing.T) {
 	for body, want := range map[string]bool{
 		"name: lid\nbackend: nono\n":              true,
@@ -247,37 +144,6 @@ func TestStartArgvLeavesTheAuditTrailOffUnlessAsked(t *testing.T) {
 		}
 		if want && strings.Index(got, "--no-audit") > strings.Index(got, " -- ") {
 			t.Errorf("argv = %q, want --no-audit before the agent's command", got)
-		}
-	}
-}
-
-func TestStartArgvKeepsNoAuditOffNonoShell(t *testing.T) {
-	argv, err := Get("nono").StartArgv(cfgFor(t, "name: lid\nagent: shell\n"), "/tmp/nono.jsonc", nil)
-	if err != nil {
-		t.Fatalf("StartArgv: %v", err)
-	}
-	if got := strings.Join(argv, " "); strings.Contains(got, "--no-audit") {
-		t.Errorf("argv = %q, but nono shell has no --no-audit flag", got)
-	}
-}
-
-func TestStartArgvRefusesAnAgentNonoCannotSandbox(t *testing.T) {
-	cfg := cfgFor(t, "name: lid\nagent: gemini\nbackend: nono\n")
-
-	if _, err := Get("nono").StartArgv(cfg, "/tmp/nono.jsonc", nil); err == nil {
-		t.Fatal("StartArgv accepted an agent the backend cannot launch")
-	}
-}
-
-func TestEveryAgentNonoSandboxesHasACommandToLaunch(t *testing.T) {
-	for agent := range nonoAgentGroups {
-		if _, ok := nonoAgentCommands[agent]; !ok {
-			t.Errorf("agent %q passes Validate but StartArgv cannot launch it", agent)
-		}
-	}
-	for agent := range nonoAgentCommands {
-		if _, ok := nonoAgentGroups[agent]; !ok {
-			t.Errorf("agent %q can be launched but Validate rejects it", agent)
 		}
 	}
 }

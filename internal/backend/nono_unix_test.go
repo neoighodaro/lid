@@ -1,3 +1,5 @@
+//go:build !windows
+
 package backend
 
 import (
@@ -13,76 +15,8 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/panes"
+	"github.com/neoighodaro/lid/internal/testenv"
 )
-
-func cfgFor(t *testing.T, body string) *config.Config {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "lid.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.Load(dir, "")
-	if err != nil {
-		t.Fatalf("Load: %v\nconfig:\n%s", err, body)
-	}
-	return cfg
-}
-
-func render(t *testing.T, body string) string {
-	t.Helper()
-	out, err := Get(config.BackendNono).Render(cfgFor(t, body))
-	if err != nil {
-		t.Fatalf("Render: %v\nconfig:\n%s", err, body)
-	}
-	return out
-}
-
-// profileOf strips the generated header so the body can be asserted as JSON.
-func profileOf(t *testing.T, body string) map[string]any {
-	t.Helper()
-	out := render(t, body)
-
-	var lines []string
-	for _, line := range strings.Split(out, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
-			lines = append(lines, line)
-		}
-	}
-
-	var profile map[string]any
-	if err := json.Unmarshal([]byte(strings.Join(lines, "\n")), &profile); err != nil {
-		t.Fatalf("profile body is not valid JSON: %v\n%s", err, out)
-	}
-	return profile
-}
-
-func groupsOf(t *testing.T, body string) []string {
-	t.Helper()
-	profile := profileOf(t, body)
-
-	groups, ok := profile["groups"].(map[string]any)
-	if !ok {
-		t.Fatalf("profile has no groups object: %v", profile)
-	}
-	include, ok := groups["include"].([]any)
-	if !ok {
-		t.Fatalf("groups has no include array: %v", groups)
-	}
-	names := make([]string, 0, len(include))
-	for _, g := range include {
-		names = append(names, g.(string))
-	}
-	return names
-}
-
-func hasGroup(groups []string, want string) bool {
-	for _, g := range groups {
-		if g == want {
-			return true
-		}
-	}
-	return false
-}
 
 func TestNonoProfileCarriesAGeneratedHeaderNamingTheSourceConfig(t *testing.T) {
 	out := render(t, "name: api\nbackend: nono\n")
@@ -829,8 +763,8 @@ func TestNonoDeniesOnlyLidsCacheDirWhenNothingElseNeedsTheFilesystem(t *testing.
 
 func TestNonoDeniesTheAgentLidsPaneDir(t *testing.T) {
 	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("HOME", cache)
+	testenv.SetCache(t, cache)
+	testenv.SetHome(t, cache)
 	root, _ := panes.Root()
 	dir, _ := panes.Path()
 
@@ -983,11 +917,312 @@ func TestNonoStopsCallingTheClaudeBlockIgnoredOnceItHasSomewhereToLand(t *testin
 	}
 }
 
-func hasWarning(warnings []string, substring string) bool {
-	for _, warning := range warnings {
-		if strings.Contains(warning, substring) {
-			return true
+func TestEnsureAvailableSaysHowToInstallNonoWhenItIsMissing(t *testing.T) {
+	h := &fakeHost{missing: true}
+
+	f := wantFailure(t, Get("nono").EnsureAvailable(h.host()))
+
+	if f.Fix == "" {
+		t.Errorf("nothing tells the user how to get nono: %+v", f)
+	}
+	if len(h.calls) != 0 {
+		t.Errorf("ran %v with no nono installed", h.calls)
+	}
+}
+
+func TestEnsureAvailableRejectsANonoTooOldForTheProfilesLidWrites(t *testing.T) {
+	h := &fakeHost{version: "nono 0.40.0"}
+
+	f := wantFailure(t, Get("nono").EnsureAvailable(h.host()))
+
+	if !strings.Contains(f.What, "0.40.0") {
+		t.Errorf("the error does not name the version found: %+v", f)
+	}
+	if !strings.Contains(f.Fix, "update") {
+		t.Errorf("the fix does not say to update: %+v", f)
+	}
+}
+
+func TestEnsureAvailableAcceptsASupportedNono(t *testing.T) {
+	h := &fakeHost{version: "nono 0.74.0"}
+
+	if err := Get("nono").EnsureAvailable(h.host()); err != nil {
+		t.Fatalf("EnsureAvailable: %v", err)
+	}
+}
+
+func TestProvisionWritesTheProfileWhereNonoCanBeGivenIt(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nruntimes:\n  node: 22\n")
+	h := &fakeHost{}
+
+	got, err := Get("nono").Provision(h.host(), cfg, Options{})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if !got.Changed {
+		t.Error("Changed = false on the first provision")
+	}
+	body, readErr := os.ReadFile(got.Path)
+	if readErr != nil {
+		t.Fatalf("no profile at %s: %v", got.Path, readErr)
+	}
+	if !strings.Contains(string(body), "node_runtime") {
+		t.Errorf("the written profile is not the rendered one:\n%s", body)
+	}
+	if dir := filepath.Dir(got.Path); dir != cfg.KitDir() {
+		t.Errorf("profile written to %s, want it under the kit dir %s", dir, cfg.KitDir())
+	}
+}
+
+func TestProvisionHasNonoValidateTheProfileItWrote(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\n")
+	h := &fakeHost{}
+
+	got, err := Get("nono").Provision(h.host(), cfg, Options{})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if !h.ran("nono", "profile", "validate", got.Path) {
+		t.Errorf("nothing validated the profile lid wrote: %v", h.calls)
+	}
+}
+
+func TestProvisionReportsWhatNonoSaidWhenItRejectsTheProfile(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\n")
+	h := &fakeHost{reject: "Error: unknown group 'node_runtime'\n"}
+
+	f := wantFailure(t, func() error {
+		_, err := Get("nono").Provision(h.host(), cfg, Options{})
+		return err
+	}())
+
+	if !strings.Contains(f.What+f.Fix, "unknown group") {
+		t.Errorf("nono's own complaint is nowhere in the error: %+v", f)
+	}
+}
+
+func TestStartArgvHandsTheShellAgentToNonoShell(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nagent: shell\n")
+
+	argv, err := Get("nono").StartArgv(cfg, "/tmp/nono.jsonc", nil)
+	if err != nil {
+		t.Fatalf("StartArgv: %v", err)
+	}
+
+	got := strings.Join(argv, " ")
+	if !strings.HasPrefix(got, "nono shell ") {
+		t.Errorf("argv = %q, want it to start an interactive shell", got)
+	}
+	if strings.Contains(got, " -- ") {
+		t.Errorf("argv = %q, want no command after the separator", got)
+	}
+}
+
+func TestStartArgvKeepsNoAuditOffNonoShell(t *testing.T) {
+	argv, err := Get("nono").StartArgv(cfgFor(t, "name: lid\nagent: shell\n"), "/tmp/nono.jsonc", nil)
+	if err != nil {
+		t.Fatalf("StartArgv: %v", err)
+	}
+	if got := strings.Join(argv, " "); strings.Contains(got, "--no-audit") {
+		t.Errorf("argv = %q, but nono shell has no --no-audit flag", got)
+	}
+}
+
+func TestStartArgvRefusesAnAgentNonoCannotSandbox(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nagent: gemini\nbackend: nono\n")
+
+	if _, err := Get("nono").StartArgv(cfg, "/tmp/nono.jsonc", nil); err == nil {
+		t.Fatal("StartArgv accepted an agent the backend cannot launch")
+	}
+}
+
+func TestEveryAgentNonoSandboxesHasACommandToLaunch(t *testing.T) {
+	for agent := range nonoAgentGroups {
+		if _, ok := nonoAgentCommands[agent]; !ok {
+			t.Errorf("agent %q passes Validate but StartArgv cannot launch it", agent)
 		}
 	}
-	return false
+	for agent := range nonoAgentCommands {
+		if _, ok := nonoAgentGroups[agent]; !ok {
+			t.Errorf("agent %q can be launched but Validate rejects it", agent)
+		}
+	}
+}
+
+func TestNonoShellHandsOverTheUsersOwnShellWhenNothingIsConfigured(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+
+	argv, err := Get("nono").ShellArgv(Host{}, cfg, "/tmp/nono.jsonc", nil)
+	if err != nil {
+		t.Fatalf("ShellArgv: %v", err)
+	}
+
+	got := strings.Join(argv, " ")
+	for _, want := range []string{"nono shell", "--profile /tmp/nono.jsonc", "--name lid", "--workdir " + cfg.ProjectDir, "--allow-cwd"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("argv %q is missing %q", got, want)
+		}
+	}
+	if strings.Contains(got, " -- ") {
+		t.Errorf("argv = %q, want no command after the separator", got)
+	}
+}
+
+func TestNonoShellRunsBashUnderTheRCWhenTheShellBlockIsSet(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\nshell:\n  aliases:\n    g: git\n")
+
+	argv, err := Get("nono").ShellArgv(Host{}, cfg, "/tmp/nono.jsonc", nil)
+	if err != nil {
+		t.Fatalf("ShellArgv: %v", err)
+	}
+
+	rc := filepath.Join(cfg.KitDir(), "shellrc")
+	got := strings.Join(argv, " ")
+	if !strings.Contains(got, "nono run") {
+		t.Errorf("argv = %q, want a run that can carry the rc file", got)
+	}
+	if !strings.HasSuffix(got, "-- env BASH_SILENCE_DEPRECATION_WARNING=1 bash --rcfile "+rc+" -i") {
+		t.Errorf("argv = %q, want it to start bash under %s", got, rc)
+	}
+	body, err := os.ReadFile(rc)
+	if err != nil {
+		t.Fatalf("the rc file the shell starts under was never written: %v", err)
+	}
+	if !strings.Contains(string(body), "alias g='git'") {
+		t.Errorf("rc missing the configured alias:\n%s", body)
+	}
+}
+
+func TestNonoShellRunsACommandInTheProject(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+
+	argv, err := Get("nono").ShellArgv(Host{}, cfg, "/tmp/nono.jsonc", []string{"go", "test", "./..."})
+	if err != nil {
+		t.Fatalf("ShellArgv: %v", err)
+	}
+
+	got := strings.Join(argv, " ")
+	if !strings.Contains(got, "nono run") {
+		t.Errorf("argv = %q, want a run rather than an interactive shell", got)
+	}
+	if !strings.HasSuffix(got, "-- bash -lc cd "+shellQuote(cfg.ProjectDir)+" && go test ./...") {
+		t.Errorf("argv = %q, want it to run the command in the project", got)
+	}
+}
+
+func TestNonoPaneArgvCarriesTheGivenProfile(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+	f := &nonoFake{}
+
+	argv, err := Get("nono").PaneArgv(f.host(), cfg, "/priv/lid.jsonc", paneCmd)
+	if err != nil {
+		t.Fatalf("PaneArgv: %v", err)
+	}
+
+	rc := filepath.Join(cfg.KitDir(), "shellrc")
+	want := []string{"/usr/local/bin/nono", "run", "--profile", "/priv/lid.jsonc", "--name", "lid", "--workdir", cfg.ProjectDir, "--allow-cwd", "--no-audit", "--", "env", "BASH_SILENCE_DEPRECATION_WARNING=1", "LID_PANE_CMD=" + paneCmd, "bash", "--rcfile", rc, "-i"}
+	if !reflect.DeepEqual(argv, want) {
+		t.Errorf("argv = %q, want %q", argv, want)
+	}
+	if _, err := os.Stat(rc); err != nil {
+		t.Errorf("rc not written: %v", err)
+	}
+}
+
+func TestNonoShellRCReplacesASymlinkInsteadOfFollowingIt(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rc := filepath.Join(cfg.KitDir(), "shellrc")
+	if err := os.MkdirAll(cfg.KitDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, rc); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Get("nono").PaneArgv(Host{LookPath: func(n string) (string, error) { return "/bin/" + n, nil }}, cfg, "/p", "x"); err != nil {
+		t.Fatalf("PaneArgv: %v", err)
+	}
+
+	if got, _ := os.ReadFile(victim); string(got) != "keep" {
+		t.Errorf("the symlink target was overwritten: %q", got)
+	}
+	if info, err := os.Lstat(rc); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("shellrc is not a regular file afterwards: %v %v", info, err)
+	}
+}
+
+func TestNonoShellRCRefusesASymlinkedKitDir(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(cfg.KitDir()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, cfg.KitDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Get("nono").PaneArgv(Host{LookPath: func(n string) (string, error) { return "/bin/" + n, nil }}, cfg, "/p", "x")
+
+	if err == nil {
+		t.Error("PaneArgv wrote through a symlinked kit dir")
+	}
+	if entries, _ := os.ReadDir(target); len(entries) != 0 {
+		t.Errorf("the symlink target was written to: %v", entries)
+	}
+}
+
+func TestNonoShellRCRefusesASymlinkedConfigDir(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+	target := t.TempDir()
+	cfgDir := filepath.Dir(filepath.Dir(cfg.KitDir()))
+	if err := os.MkdirAll(filepath.Dir(cfgDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, cfgDir); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Get("nono").PaneArgv(Host{LookPath: func(n string) (string, error) { return "/bin/" + n, nil }}, cfg, "/p", "x")
+
+	if err == nil {
+		t.Error("PaneArgv wrote through a symlinked directory")
+	}
+	if entries, _ := os.ReadDir(target); len(entries) != 0 {
+		t.Errorf("the symlink target was written to: %v", entries)
+	}
+}
+
+func TestNonoShellRCIsWrittenWhenTheProjectDirIsASymlink(t *testing.T) {
+	cfg := cfgFor(t, "name: lid\nbackend: nono\n")
+	link := filepath.Join(t.TempDir(), "proj")
+	if err := os.Symlink(cfg.ProjectDir, link); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ProjectDir = link
+
+	if _, err := Get("nono").PaneArgv(Host{LookPath: func(n string) (string, error) { return "/bin/" + n, nil }}, cfg, "/p", "x"); err != nil {
+		t.Fatalf("PaneArgv: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(cfg.KitDir(), "shellrc")); err != nil {
+		t.Errorf("rc not written through the linked project dir: %v", err)
+	}
+}
+
+func TestNonoRunsScriptsInTheProjectDirectory(t *testing.T) {
+	fake := &nonoFake{}
+	cfg := cfgFor(t, "name: api\nbackend: nono\nscripts:\n  on_start:\n    - pwd\n")
+
+	if err := Get(config.BackendNono).PrepareAgent(fake.host(), cfg); err != nil {
+		t.Fatalf("PrepareAgent: %v", err)
+	}
+	if !strings.Contains(fake.lines(), "cd \""+cfg.ProjectDir+"\"") {
+		t.Errorf("the command did not run in the project directory:\n%s", fake.lines())
+	}
 }

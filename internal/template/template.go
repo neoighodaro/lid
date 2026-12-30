@@ -10,6 +10,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 	"github.com/neoighodaro/lid/internal/runtime"
 )
 
@@ -48,6 +49,9 @@ func sessionHookLines(cfg *config.Config) []string {
 	}
 
 	workDir := cfg.ProjectDir
+	if mounted, err := config.SandboxPathFor(hostos.Name(), cfg.ProjectDir); err == nil {
+		workDir = mounted
+	}
 	if cfg.Workspace != "" {
 		workDir = cfg.Workspace
 	}

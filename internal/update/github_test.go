@@ -69,3 +69,12 @@ func TestTheAssetNameMatchesWhatTheMakefilePacks(t *testing.T) {
 		t.Errorf("AssetName = %q, want the name 'make assets' writes into dist/", got)
 	}
 }
+
+func TestAssetNameWindows(t *testing.T) {
+	if got := AssetName("v1.2.3", "windows", "amd64"); got != "lid-v1.2.3-windows-amd64.zip" {
+		t.Errorf("AssetName = %q, want the zip 'make assets' packs for Windows", got)
+	}
+	if got := AssetName("v1.2.3", "linux", "amd64"); got != "lid-v1.2.3-linux-amd64.tar.gz" {
+		t.Errorf("AssetName = %q", got)
+	}
+}

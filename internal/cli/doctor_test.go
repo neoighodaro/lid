@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/neoighodaro/lid/internal/app"
+	"github.com/neoighodaro/lid/internal/testenv"
 )
 
 func doctor(t *testing.T, dir string, h *twoBackendHost) (string, error) {
 	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetCache(t, t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	got, err := runTwo(t, dir, h, "doctor")
 	return got.out, err
 }

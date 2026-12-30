@@ -50,15 +50,16 @@ func (sbx) UnretainedMemory(h Host, cfg *config.Config) ([]string, error) {
 }
 
 func sbxUnretainedMemoryScript(cfg *config.Config) string {
-	dirs := []string{claudeMemoryDir(cfg.ProjectDir)}
-	if cfg.Workspace != "" && cfg.Workspace != cfg.ProjectDir {
+	project := mountedDir(cfg)
+	dirs := []string{claudeMemoryDir(project)}
+	if cfg.Workspace != "" && cfg.Workspace != project {
 		dirs = append(dirs, claudeMemoryDir(cfg.Workspace))
 	}
 	quoted := make([]string, len(dirs))
 	for i, dir := range dirs {
 		quoted[i] = fmt.Sprintf("%q", dir)
 	}
-	saved := cfg.ProjectDir + "/" + strings.TrimSuffix(template.MemoryIgnore, "/")
+	saved := project + "/" + strings.TrimSuffix(template.MemoryIgnore, "/")
 	return fmt.Sprintf(`saved=%q
 for live in %s; do
   [ -d "$live" ] || continue

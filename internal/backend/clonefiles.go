@@ -2,6 +2,7 @@ package backend
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/neoighodaro/lid/internal/config"
@@ -17,7 +18,7 @@ const sbxSource = "/run/sandbox/source"
 func sbxCloneFilesScript(cfg *config.Config) string {
 	quoted := make([]string, len(cfg.Clone.Include))
 	for i, file := range cfg.Clone.Include {
-		quoted[i] = shellQuote(file)
+		quoted[i] = shellQuote(filepath.ToSlash(filepath.Clean(file)))
 	}
 	return fmt.Sprintf(`src=%s
 dst=%s
@@ -31,7 +32,7 @@ for f in %s; do
   rm -rf "$dst/$f"
   cp -a "$src/$f" "$dst/$f" || exit 1
 done
-`, shellQuote(sbxSource), shellQuote(cfg.ProjectDir), strings.Join(quoted, " "))
+`, shellQuote(sbxSource), shellQuote(mountedDir(cfg)), strings.Join(quoted, " "))
 }
 
 // HoldsProject reports whether the sandbox that exists now keeps the project

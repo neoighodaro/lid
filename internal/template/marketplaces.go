@@ -11,6 +11,7 @@ import (
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
+	"github.com/neoighodaro/lid/internal/hostos"
 )
 
 const (
@@ -24,7 +25,14 @@ type marketplace struct {
 }
 
 func isLocalMarketplace(entry string) bool {
-	for _, prefix := range []string{"/", "~/", "./", "../"} {
+	prefixes := []string{"/", "~/", "./", "../"}
+	if hostos.IsWindows() {
+		if config.IsHostAbs(hostos.Name(), entry) {
+			return true
+		}
+		prefixes = append(prefixes, `~\`, `.\`, `..\`)
+	}
+	for _, prefix := range prefixes {
 		if strings.HasPrefix(entry, prefix) {
 			return true
 		}
@@ -33,6 +41,12 @@ func isLocalMarketplace(entry string) bool {
 }
 
 func localMarketplacePath(cfg *config.Config, entry string) string {
+	if hostos.IsWindows() {
+		if config.IsHostAbs(hostos.Name(), entry) {
+			return entry
+		}
+		entry = strings.ReplaceAll(entry, `\`, "/")
+	}
 	if entry == "~" || strings.HasPrefix(entry, "~/") {
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, strings.TrimPrefix(entry, "~"))

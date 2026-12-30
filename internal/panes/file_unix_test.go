@@ -1,3 +1,5 @@
+//go:build !windows
+
 package panes
 
 import (
@@ -7,13 +9,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/neoighodaro/lid/internal/testenv"
 )
 
 func isolate(t *testing.T) {
 	t.Helper()
 	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("HOME", cache)
+	testenv.SetCache(t, cache)
+	testenv.SetHome(t, cache)
 }
 
 func TestTakePaneFileRefusesUnsafeFiles(t *testing.T) {
