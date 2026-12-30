@@ -441,7 +441,7 @@ herdr:
   panes: true
 ```
 
-It only takes effect when lid runs inside Herdr and the agent is `claude-code`. Otherwise lid notes why and starts the agent as usual. `lid doctor` shows whether it is on and whether lid is in Herdr.
+It only takes effect when lid runs inside Herdr and the agent is `claude-code`. Outside Herdr, lid starts the agent as usual and says nothing about panes. With another agent, it says that only `claude-code` can open them. `lid doctor` shows whether it is on and whether lid is in Herdr.
 
 How it works: for each session, `lid start` listens on a random localhost port behind a random token and tells the agent the address through its system prompt. The agent can only ask for a pane running a command. It can't read the pane's output, type into it or close it. To see the output, the agent writes it to a file with `tee`. lid builds the pane from the config it loaded at start, so editing `lid.yaml` mid-session doesn't change what a pane runs.
 

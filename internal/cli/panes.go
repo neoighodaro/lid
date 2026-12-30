@@ -39,14 +39,10 @@ The pane runs the command inside this same sandbox, in the project directory, an
 Only open a pane when the user asks for one.`
 
 func panesWanted(a *app.App, cfg *config.Config) bool {
-	if !cfg.Herdr.Panes {
+	if !cfg.Herdr.Panes || a.Herdr.TerminalID == "" {
 		return false
 	}
-	switch {
-	case a.Herdr.TerminalID == "":
-		fmt.Fprintln(a.Err, ui.Err.Info.Render("herdr.panes is on, but lid is not running in Herdr"))
-		return false
-	case !config.IsClaudeAgent(cfg.Agent):
+	if !config.IsClaudeAgent(cfg.Agent) {
 		fmt.Fprintln(a.Err, ui.Err.Warn.Render("herdr.panes is on, but the agent is "+cfg.Agent+" and only claude-code can open panes"))
 		return false
 	}
