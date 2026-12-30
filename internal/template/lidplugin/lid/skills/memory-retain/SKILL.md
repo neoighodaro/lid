@@ -28,11 +28,12 @@ never has to guess.
      deleted those memories since. Ask the user: restore first with the
      `lid:memory-restore` skill and then retain again, or discard it with
      `retain --replace`.
-   - **Clone mode**: the project goes with the sandbox, so nothing can be
-     retained here. Tell the user.
 4. Tell the user how many files were retained and where. The next sandbox asks
    to restore them when it starts. If it does not, they can run
    `/lid:memory-restore`.
+5. If the script says this sandbox uses clone mode, pass that on: the retained
+   copy is safe once lid has synced the clone, which it does on its own while a
+   session is open and when one ends. `lid git sync` on the host does it now.
 
 Retaining copies: your memory stays where it is. Run it again whenever memory
 changes before a rebuild.

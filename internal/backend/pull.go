@@ -59,8 +59,8 @@ func LatestSyncedWork(h Host, cfg *config.Config) string {
 	}
 	latest := ""
 	for _, ref := range strings.Fields(listed) {
-		instance, _, _ := strings.Cut(strings.TrimPrefix(ref, base), "/")
-		if strings.HasPrefix(ref, base) && syncInstance.MatchString(instance) && instance > latest {
+		instance, rest, _ := strings.Cut(strings.TrimPrefix(ref, base), "/")
+		if strings.HasPrefix(ref, base) && rest != "memory" && syncInstance.MatchString(instance) && instance > latest {
 			latest = instance
 		}
 	}

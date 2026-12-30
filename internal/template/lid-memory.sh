@@ -116,7 +116,7 @@ cmd_status() {
     sed 's/^/          /' "$saved/$stamp_name"
   fi
   if clone_mode; then
-    echo "this sandbox uses clone mode: the project is its own copy, so retained memory would not outlive it"
+    echo "this sandbox uses clone mode: lid copies retained memory out with the rest of the clone's work"
   fi
   local f unretained=() unrestored=()
   while IFS= read -r f; do
@@ -144,11 +144,6 @@ cmd_retain() {
     esac
     shift
   done
-
-  if clone_mode; then
-    echo "lid-memory: this sandbox uses clone mode, so the project is its own copy and goes with the sandbox: nothing retained here would survive a rebuild" >&2
-    exit 1
-  fi
 
   local project live saved
   project=$(project_dir)
@@ -194,6 +189,9 @@ cmd_retain() {
   rm -rf "$saved"
   mv "$tmp" "$saved"
   echo "retained $(count_in "$saved") files in $saved"
+  if clone_mode; then
+    echo "this sandbox uses clone mode: lid copies them out the next time it syncs the clone, and 'lid git sync' on the host does it now"
+  fi
 }
 
 cmd_restore() {

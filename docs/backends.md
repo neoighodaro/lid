@@ -84,6 +84,7 @@ Each copy fetches the sandbox's branches, plus a snapshot of everything the agen
 ```
 refs/lid/<name>/<instance>/heads/<branch>   the sandbox's branches
 refs/lid/<name>/<instance>/wip              its uncommitted changes, as a commit on top of its HEAD
+refs/lid/<name>/<instance>/memory           the memory the agent retained, if any
 ```
 
 `<instance>` is the time the sandbox was first synced, so a sandbox created later under the same name never overwrites the refs of the one before it. Nothing is checked out and none of your branches move, and a fetch brings no hooks or config with it. To get work back:
@@ -125,7 +126,7 @@ Copies don't pile up either:
 
 Git checks every object it fetches from the sandbox, and a copy never brings the sandbox's tags or submodules with it.
 
-`refs/lid/` is for your machine only. An ordinary `git push` leaves it behind, but `git push --mirror` publishes every ref, and that would include the agent's uncommitted work. Delete the copies first, or push the branches you mean to.
+`refs/lid/` is for your machine only. An ordinary `git push` leaves it behind, but `git push --mirror` publishes every ref, and that would include the agent's uncommitted work and its retained memory. Delete the copies first, or push the branches you mean to.
 
 ### Keeping memory across rebuilds
 
@@ -136,7 +137,16 @@ With the Claude agent, every image lid builds includes a `lid` plugin with two s
 - When a session starts and `.config/lid/memory/` holds memory, a hook tells the agent to ask you straight away whether to restore it.
 - Before `lid start --rebuild` or `lid shell --rebuild` replaces a sandbox, lid checks for memory that no retained copy matches. If it finds any, lid asks before going ahead. `lid restart` puts the same warning in its own question, and `lid restart --force` prints the warning and then goes ahead.
 
-A sandbox created with `clone: true` keeps the project on its own disk, so memory retained there goes with it, and lid says so in place of pointing at `/lid:memory-retain`. A sandbox that still shares the folder can retain its memory before a rebuild turns it into a clone. A custom `template` gets neither the plugin nor the helper.
+A sandbox created with `clone: true` keeps the project on its own disk, so `.config/lid/memory/` there would go with the sandbox. lid carries it out instead:
+
+- Retaining works the same way inside the clone. Each time lid [copies the clone's work out](#keeping-a-clones-work-safe), it also copies the retained memory to `refs/lid/<name>/<instance>/memory` in your repository. That is git data, so nothing appears in your working folder.
+- When lid creates the next clone sandbox, it puts the newest retained memory into that clone's `.config/lid/memory/`, and the agent asks whether to restore it as usual.
+- Once a sandbox has restored its memory, later sandboxes are not offered it again until the agent retains again. lid keeps the memory ref until a later sandbox has taken it over.
+- Only retained memory travels. Memory the agent never retained is still lost with the sandbox, and lid still warns before a rebuild.
+
+A clone sandbox built by a lid older than this has a helper that refuses to retain. Before rebuilding it, have the agent copy its memory folder into `.config/lid/memory/` by hand, then run `lid git sync`.
+
+A custom `template` gets neither the plugin nor the helper.
 
 ## nono
 

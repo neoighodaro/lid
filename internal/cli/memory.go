@@ -26,9 +26,11 @@ func unretainedMemory(a *app.App, b backend.Backend, cfg *config.Config) []strin
 }
 
 // warnUnretainedMemory says what replacing the sandbox deletes and how to keep
-// it. Retaining writes into the project, which helps only while the sandbox
-// being replaced shares it: what that sandbox does, not what the config asks
-// of the next one.
+// it. Retaining writes into the project. A sandbox that shares the folder has
+// saved it by then; one that holds its own copy has not until lid copies the
+// clone's work out, so the two are told different things. It is what the
+// sandbox being replaced does that counts, not what the config asks of the
+// next one.
 func warnUnretainedMemory(a *app.App, b backend.Backend, cfg *config.Config, files []string) {
 	noun := "files"
 	if len(files) == 1 {
@@ -36,7 +38,7 @@ func warnUnretainedMemory(a *app.App, b backend.Backend, cfg *config.Config, fil
 	}
 	fmt.Fprintln(a.Err, ui.Err.Warn.Render(fmt.Sprintf("The %s sandbox holds %d agent memory %s that are not retained, and replacing it deletes them", cfg.Name, len(files), noun)))
 	if keeper, ok := b.(backend.MemoryKeeper); ok && keeper.HoldsProject(a.SandboxHost(), cfg) {
-		fmt.Fprintln(a.Err, ui.Err.Info.Render("  this sandbox keeps the project on its own disk too, so retaining them there would not save them"))
+		fmt.Fprintln(a.Err, ui.Err.Info.Render("  run /lid:memory-retain in the sandbox, and lid copies them out with the rest of the clone's work"))
 		return
 	}
 	fmt.Fprintln(a.Err, ui.Err.Info.Render("  run /lid:memory-retain in the sandbox to keep them in .config/lid/memory/"))
