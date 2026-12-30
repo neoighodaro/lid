@@ -363,15 +363,16 @@ claude:
     alwaysThinkingEnabled: true
     permissions:
       deny:
-        - "Read(./.env)"
+        - "Read(//**/.env)"
+        - "Read(//**/.env.[a-df-z]*)"
 ```
 
 On sbx, `lid init` turns two settings on, under `backends.sbx`. Delete either to get Claude Code's own behaviour back:
 
 - `disableClaudeAiConnectors: true` keeps the connectors on your claude.ai account, such as mail and chat, out of the sandbox. They work through Anthropic's servers, so `network` doesn't limit them.
-- `permissions.deny: ["Read(./.env)"]` keeps Claude from opening `.env` and putting your keys in its context.
+- `permissions.deny` holds `Read(//**/.env)` and `Read(//**/.env.[a-df-z]*)`, which keep Claude from opening a `.env`, `.env.local` or `.env.production` in any folder and putting your keys in its context. That includes your own copy, which a clone can read at `/run/sandbox/source`.
 
-Write a permission rule's path without quotes of its own: `Read(".env")` matches nothing, so the file stays readable. A deny rule stops Claude's own Read tool, not a shell command that reads the file.
+Write a permission rule's path without quotes of its own: `Read(".env")` matches nothing, so the file stays readable. `Read(./.env)` covers only the folder Claude was started in and the ones below it, while a leading `//` starts at the root of the disk. The `[a-df-z]` skips names starting with `e`, so `.env.example` stays readable: an `allow` rule can't make an exception to a deny rule, and Claude Code doesn't read `[!e]` or `[^e]` as "not e". Other templates, such as `.env.dist` or `.env.sample`, are blocked. A deny rule stops Claude's own Read tool, not a shell command that reads the file.
 
 ### `claude.plugins.marketplaces`
 

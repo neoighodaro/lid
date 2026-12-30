@@ -1264,7 +1264,7 @@ func TestStarterKeepsConnectorsAndEnvOutOfTheAgentsReachOnSbxOnly(t *testing.T) 
 		if cfg.Claude.Settings["disableClaudeAiConnectors"] != true {
 			t.Errorf("the %s starter leaves claude.ai connectors on for sbx: %v", starter, cfg.Claude.Settings)
 		}
-		if got := fmt.Sprint(cfg.Claude.Settings["permissions"]); !strings.Contains(got, "Read(./.env)") || !strings.Contains(got, "Read(./mine)") {
+		if got := fmt.Sprint(cfg.Claude.Settings["permissions"]); !strings.Contains(got, "Read(//**/.env)") || !strings.Contains(got, "Read(//**/.env.[a-df-z]*)") || !strings.Contains(got, "Read(./mine)") {
 			t.Errorf("the %s starter's deny rules = %s, want .env beside the user's own", starter, got)
 		}
 
