@@ -148,6 +148,7 @@ func provisionSandbox(cmd *cobra.Command, a *app.App, b backend.Backend, cfg *co
 		}
 		provisioned.Unidentified = !identified
 	}
+	warnCloneBehind(a, b, cfg)
 
 	return provisioned, nil
 }
