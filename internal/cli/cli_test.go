@@ -1087,8 +1087,11 @@ type sbxStartHost struct {
 	// the host for real.
 	noIdentity bool
 	realGit    bool
-	probes     [][]string
-	argv       []string
+	// drift is how far apart the branches are, as 'git rev-list --left-right
+	// --count' prints it.
+	drift  string
+	probes [][]string
+	argv   []string
 
 	mu       sync.Mutex
 	onAttach func(argv []string) error
@@ -1193,6 +1196,8 @@ func (h *sbxStartHost) output(argv []string) ([]byte, error) {
 			return nil, nil
 		}
 		return []byte("identified\n"), nil
+	case strings.Contains(line, "rev-list --left-right"):
+		return []byte(h.drift + "\n"), nil
 	case argv[0] == "git" && h.realGit:
 		return exec.Command(argv[0], argv[1:]...).CombinedOutput()
 	case argv[0] == "git" && h.noRemote:

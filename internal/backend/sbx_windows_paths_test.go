@@ -157,7 +157,7 @@ func TestSbxSkipsAnExtraWorkspaceWrittenForAnotherSystem(t *testing.T) {
 	}
 }
 
-func TestMemoryAndIdentityScriptsUseTheSandboxPathOnWindows(t *testing.T) {
+func TestSandboxGitScriptsUseTheSandboxPathOnWindows(t *testing.T) {
 	cfg := windowsCfg(t, "name: api\n")
 	var identity string
 	h := Host{Output: func(argv []string) ([]byte, error) {
@@ -174,6 +174,7 @@ func TestMemoryAndIdentityScriptsUseTheSandboxPathOnWindows(t *testing.T) {
 		"snapshot": sbxSnapshotScript(cfg),
 		"restore":  sbxRestoreMemoryScript(cfg),
 		"identity": identity,
+		"drift":    sbxDriftScript(cfg, "main", "abc123"),
 	} {
 		if !strings.Contains(script, mappedProject) || strings.Contains(script, `C:\`) {
 			t.Errorf("the %s script does not work in %q:\n%s", name, mappedProject, script)
