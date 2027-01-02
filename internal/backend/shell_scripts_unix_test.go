@@ -201,3 +201,45 @@ func TestWritingAHomeFileLeavesAnIdenticalReadOnlyOneAlone(t *testing.T) {
 		t.Errorf("SKILL.md = %q, want the changed skill", got)
 	}
 }
+
+// sbx now mounts the whole of ~/.claude/skills read-only from the host, so a
+// host with no handoff skill leaves nothing there to be a symlink: the probe
+// has to recognise the read-only parent as the share.
+func TestTheSharedSkillProbeSeesAReadOnlySkillsDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	probe := func(home string) string {
+		cmd := exec.Command("bash", "-c", sbxHandoffSkillSharedScript())
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("the probe failed: %v\n%s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	readOnly := t.TempDir()
+	skills := filepath.Join(readOnly, ".claude", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(skills, 0o755) })
+	if got := probe(readOnly); got != "shared" {
+		t.Errorf("a read-only skills directory probed as %q, want shared", got)
+	}
+
+	writable := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(writable, ".claude", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := probe(writable); got != "" {
+		t.Errorf("a writable skills directory probed as %q, want nothing", got)
+	}
+	if got := probe(t.TempDir()); got != "" {
+		t.Errorf("a home with no skills directory probed as %q, want nothing", got)
+	}
+}

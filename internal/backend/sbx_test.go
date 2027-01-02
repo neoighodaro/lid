@@ -1052,6 +1052,9 @@ func sharedSkillFake(shared bool) *sbxFake {
 	return &sbxFake{hash: "written", script: func(script string) ([]byte, error, bool) {
 		switch {
 		case strings.Contains(script, handoffSkillFile+".lid"):
+			if shared && hostHandoffSkillIsLids() {
+				return nil, nil, true
+			}
 			return []byte("bash: line 3: SKILL.md.lid: Read-only file system\n"), errors.New("exit status 1"), true
 		case strings.Contains(script, "echo shared"):
 			if shared {
@@ -1061,6 +1064,38 @@ func sharedSkillFake(shared bool) *sbxFake {
 		}
 		return nil, nil, false
 	}}
+}
+
+func hostHandoffSkillIsLids() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	got, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(handoffSkillFile)))
+	return err == nil && string(got) == handoffSkill
+}
+
+// The host copy only helps if the sandbox is shown it. When the read-only
+// directory is fed from somewhere else, lid says so instead of reporting a
+// skill the agent cannot see.
+func TestAHostSkillTheSandboxDoesNotShowIsReported(t *testing.T) {
+	home := t.TempDir()
+	testenv.SetHome(t, home)
+	cfg := sbxCfg(t, "name: api\nhandoff:\n  enabled: true\n")
+	f := &sbxFake{hash: "written", script: func(script string) ([]byte, error, bool) {
+		switch {
+		case strings.Contains(script, handoffSkillFile+".lid"):
+			return []byte("mkdir: cannot create directory: Read-only file system\n"), errors.New("exit status 1"), true
+		case strings.Contains(script, "echo shared"):
+			return []byte("shared\n"), nil, true
+		}
+		return nil, nil, false
+	}}
+
+	_, err := InstallHandoffSkill(f.host(), cfg, false)
+	if err == nil || !strings.Contains(err.Error(), "does not show it") {
+		t.Fatalf("InstallHandoffSkill = %v, want it to say the sandbox does not show the host copy", err)
+	}
 }
 
 // lid's skill is the source of truth: a host copy that sbx shares into the

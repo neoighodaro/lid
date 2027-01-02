@@ -311,27 +311,49 @@ func sbxApplyHandoffSkill(h Host, cfg *config.Config) error {
 
 // sbxWriteHandoffSkill puts lid's handoff skill in the sandbox and says where
 // it landed. lid's copy is the source of truth, so when sbx shares the host's
-// skill read-only and it says something else, the host copy is replaced: sbx
-// shows the change to the sandbox straight away.
+// skills read-only, the skill is written on the host instead: sbx shows the
+// change to the sandbox straight away, and lid checks that it did.
 func sbxWriteHandoffSkill(h Host, cfg *config.Config) (string, error) {
-	out, err := h.output(sbxWriteHomeFileArgv(cfg, handoffSkillFile, handoffSkill))
+	write := sbxWriteHomeFileArgv(cfg, handoffSkillFile, handoffSkill)
+	out, err := h.output(write)
 	if err == nil {
 		return fmt.Sprintf("~/%s in the %s sandbox", handoffSkillFile, cfg.Name), nil
 	}
-	if sbxHandoffSkillShared(h, cfg) {
-		return installHandoffSkillOnHost(true)
+	if !sbxHandoffSkillShared(h, cfg) {
+		return "", failure.New("cannot write the handoff skill in the %s sandbox: %s", cfg.Name, firstLine(out)).
+			WithFix("the agent would not know how to reach the broker %s enables", cfg.Ref())
 	}
-	return "", failure.New("cannot write the handoff skill in the %s sandbox: %s", cfg.Name, firstLine(out)).
-		WithFix("the agent would not know how to reach the broker %s enables", cfg.Ref())
+
+	where, err := installHandoffSkillOnHost(true)
+	if err != nil {
+		return "", err
+	}
+	if _, err := h.output(write); err != nil {
+		return "", failure.New("wrote the handoff skill on this machine, but the %s sandbox does not show it", cfg.Name).
+			At(where).
+			WithFix("its ~/%s is read-only and is not shared from there; 'sbx exec %s -- ls -la ~/.claude/skills' shows what it holds", path.Dir(handoffSkillFile), cfg.Name)
+	}
+	return where, nil
 }
 
-// sbxHandoffSkillShared reports whether the skill directory is one sbx shares
-// from the host: a symlink into a mount the sandbox cannot write to.
+// sbxHandoffSkillShared reports whether the skill lives in something sbx shares
+// from the host and the sandbox cannot write to.
 func sbxHandoffSkillShared(h Host, cfg *config.Config) bool {
-	dir := "$HOME/" + path.Dir(handoffSkillFile)
-	probe := fmt.Sprintf(`if [ -L %q ] && [ ! -w %q ]; then echo shared; fi`, dir, dir+"/")
-	out, err := h.output(sbxSelfArgv(cfg, probe))
+	out, err := h.output(sbxSelfArgv(cfg, sbxHandoffSkillSharedScript()))
 	return err == nil && strings.TrimSpace(out) == "shared"
+}
+
+// sbx has shared the host's skills two ways: each skill as a symlink into a
+// read-only mount, and the whole skills directory as one. The second leaves
+// nothing to find when the host has no handoff skill yet.
+func sbxHandoffSkillSharedScript() string {
+	dir := "$HOME/" + path.Dir(handoffSkillFile)
+	skills := path.Dir(dir)
+	return fmt.Sprintf(`if [ -L %q ] && [ ! -w %q ]; then
+  echo shared
+elif [ -d %q ] && [ ! -w %q ]; then
+  echo shared
+fi`, dir, dir+"/", skills, skills+"/")
 }
 
 func (s sbx) StartArgv(cfg *config.Config, _ string, agentArgs []string) ([]string, error) {
@@ -644,7 +666,7 @@ func sbxReadSettingsArgv(cfg *config.Config) []string {
 
 // sbxWriteHomeFileArgv writes a file under the sandbox's home, leaving it alone
 // when it already says the same thing. That matters for files sbx shares from
-// the host: ~/.claude/skills/<name> is a symlink into a read-only mount, so the
+// the host: ~/.claude/skills, or each skill in it, is a read-only mount, so the
 // handoff skill a host already has cannot be written over, only left in place.
 // The body is staged in a temp file so the comparison needs nothing beyond
 // coreutils, and a changed file still lands with a single rename.
