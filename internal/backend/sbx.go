@@ -122,11 +122,22 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 		return Provisioned{}, err
 	}
 
-	if sbxExists(h, cfg) {
-		if !opts.Rebuild {
-			current, err := sbxCurrentHash(h, cfg)
-			return Provisioned{Path: image, Ref: cfg.Name, Stale: err == nil && current != hash, Warnings: sbxRemoteControlWarnings(h, cfg)}, nil
-		}
+	exists := sbxExists(h, cfg)
+	if exists && !opts.Rebuild {
+		current, err := sbxCurrentHash(h, cfg)
+		return Provisioned{Path: image, Ref: cfg.Name, Stale: err == nil && current != hash, Warnings: sbxRemoteControlWarnings(h, cfg)}, nil
+	}
+
+	// The tar is there from the start because 'lid prune' reads a recent one as
+	// a start in progress: the image and the MCP servers exist before the
+	// sandbox does, and would look like leftovers.
+	tar := sbxImageTar(cfg)
+	if err := createFresh(tar); err != nil {
+		return Provisioned{}, failure.New("cannot write the image tarball").At(tar).WithFix("%v", err)
+	}
+	defer os.Remove(tar)
+
+	if exists {
 		if err := h.exec([]string{"sbx", "rm", "-f", cfg.Name}); err != nil {
 			return Provisioned{}, failure.New("cannot remove the %s sandbox", cfg.Name).
 				WithFix("remove it yourself with 'sbx rm -f %s', then run lid again", cfg.Name)
@@ -700,8 +711,28 @@ func sbxImage(cfg *config.Config) string {
 	return cfg.SandboxImageName()
 }
 
+// sbxImageSuffix is what config.SandboxImageName puts after the name.
+const sbxImageSuffix = "-sandbox"
+
 func sbxImageTar(cfg *config.Config) string {
-	return filepath.Join(os.TempDir(), cfg.SandboxImageName()+".tar")
+	return sbxTarPath(cfg.Name)
+}
+
+// createFresh makes an empty file in place of what is there. On a shared temp
+// folder that could be another user's link, which must not be followed.
+func createFresh(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func sbxTarPath(name string) string {
+	return filepath.Join(os.TempDir(), name+sbxImageSuffix+".tar")
 }
 
 func sbxExists(h Host, cfg *config.Config) bool {

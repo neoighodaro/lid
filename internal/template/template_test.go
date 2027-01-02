@@ -227,7 +227,7 @@ func TestBuildInvokesDockerBuildWithTheImageNameAndKitDir(t *testing.T) {
 	if len(rec.calls) != 1 {
 		t.Fatalf("ran %d commands, want 1: %v", len(rec.calls), rec.calls)
 	}
-	want := []string{"docker", "build", "--pull", "-t", cfg.SandboxImageName(), cfg.KitDir()}
+	want := []string{"docker", "build", "--pull", "-t", cfg.SandboxImageName(), "--label", "dev.lid.sandbox=" + cfg.Name, cfg.KitDir()}
 	if strings.Join(rec.calls[0], " ") != strings.Join(want, " ") {
 		t.Errorf("argv = %v, want %v", rec.calls[0], want)
 	}
@@ -535,5 +535,16 @@ func TestUnixHostsDoNotTakeDriveLettersForDirectories(t *testing.T) {
 	t.Cleanup(hostos.Set("linux"))
 	if isLocalMarketplace(`C:\mkt`) {
 		t.Error(`C:\mkt became a local marketplace on Linux`)
+	}
+}
+
+func TestBuildArgvLabelsTheImage(t *testing.T) {
+	cfg := cfgFor(t, "name: api\n")
+	argv := BuildArgv(cfg)
+	if got := strings.Join(argv, " "); !strings.Contains(got, "--label dev.lid.sandbox=api ") {
+		t.Errorf("argv = %q, want lid's label on the image", got)
+	}
+	if last := argv[len(argv)-1]; last != cfg.KitDir() {
+		t.Errorf("last argument = %q, want the build directory", last)
 	}
 }

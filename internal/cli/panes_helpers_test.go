@@ -14,6 +14,11 @@ import (
 var fakeBinDir string
 
 func TestMain(m *testing.M) {
+	cleanup, err := testenv.PrivateTemp()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "lid-fake-bin")
 	if err == nil {
 		fakeBinDir, err = filepath.EvalSymlinks(dir)
@@ -24,7 +29,7 @@ func TestMain(m *testing.M) {
 	}
 	pinUnixLogic()
 	code := m.Run()
-	os.RemoveAll(dir)
+	cleanup()
 	os.Exit(code)
 }
 

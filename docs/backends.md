@@ -78,6 +78,27 @@ A sandbox doesn't see your git config, so git in it would make up an author such
 - Commits made before the identity was set keep their old author.
 - Signing keys are not shared, so the agent's commits are unsigned.
 
+### Cleaning up
+
+Building a sandbox leaves things behind on your machine. `lid prune` removes the ones lid no longer needs, for every project at once. It lists them and asks first.
+
+| | `lid prune` | `lid prune --full` |
+|---|---|---|
+| Image tarballs in the temp folder | yes | yes |
+| Docker's copy of each image lid built, if no container uses it | yes | yes |
+| Untagged Docker images with lid's label, if no container uses them | yes | yes |
+| sbx's copy of an image, and the [MCP servers](configuration.md#mcp_serversname-mcp_serverscommand-mcp_serversargs) lid registered, when their sandbox is gone | yes | yes |
+| Stopped sandboxes lid made, with their images and MCP servers | no | yes |
+
+- Running sandboxes are never removed.
+- `--full` destroys what is in the sandboxes it removes: agent sessions, memory that was not retained and clone work that was not synced. Start the sandbox and run `lid git sync` first if you need any of it.
+- `--full` leaves a stopped sandbox alone when no image shows that lid made it, as with a custom `template`. It names the sandbox, so you can remove it with `sbx rm`.
+- sbx runs from its own copy of the image, so removing Docker's copy does not affect a sandbox. The next rebuild can be slower.
+- lid labels the images it builds. Without a labelled Docker image, it goes by the name `<name>-sandbox` and marks the item `(matched by name)`. This covers images from an older lid, and sandboxes whose Docker copy is already pruned. Check that those are lid's before you say yes.
+- An image you build `FROM` a lid image inherits the label, so it counts as lid's once it has no tag.
+- A project whose tarball changed in the last hour is skipped, because `lid start` may still be building it.
+- `--dry-run` only lists. `--force` does not ask.
+
 ### Keeping a clone's work safe
 
 With [`clone: true`](configuration.md#clone-cloneenabled) the project lives in the sandbox, so removing the sandbox removes the work, whether `lid` removes it or `sbx rm` does. To guard against that, lid copies the work into your repository:

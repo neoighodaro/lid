@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"testing"
 
 	"github.com/neoighodaro/lid/internal/hostos"
+	"github.com/neoighodaro/lid/internal/testenv"
 )
 
 // The suite's expectations are written for a host whose paths are the
@@ -15,7 +17,14 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		hostos.Set("linux")
 	}
-	os.Exit(m.Run())
+	cleanup, err := testenv.PrivateTemp()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	cleanup()
+	os.Exit(code)
 }
 
 // realHost undoes the pin for a test that mounts directories it made, which
