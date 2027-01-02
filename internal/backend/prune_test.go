@@ -473,3 +473,16 @@ func TestRunPruneLeavesAnUntaggedImageThatGotATag(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanPruneSaysWhenItCouldNotCheckASandbox(t *testing.T) {
+	for _, listing := range []string{"sbx template ls", "docker image ls"} {
+		t.Run(listing, func(t *testing.T) {
+			ownTempDir(t)
+			f := &pruneFake{lists: []string{`[{"name": "mine", "status": "stopped"}]`}, templates: "[]", fail: []string{listing}}
+			plan := planned(t, f, true)
+			if !reflect.DeepEqual(plan.Unchecked, []string{"mine"}) || len(plan.Unproven) != 0 {
+				t.Errorf("unchecked = %q, unproven = %q", plan.Unchecked, plan.Unproven)
+			}
+		})
+	}
+}

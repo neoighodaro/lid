@@ -3,11 +3,13 @@ package backend
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/neoighodaro/lid/internal/config"
 	"github.com/neoighodaro/lid/internal/failure"
@@ -135,7 +137,7 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 	if err := createFresh(tar); err != nil {
 		return Provisioned{}, failure.New("cannot write the image tarball").At(tar).WithFix("%v", err)
 	}
-	defer os.Remove(tar)
+	defer removeOnExit(tar)()
 
 	if exists {
 		if err := h.exec([]string{"sbx", "rm", "-f", cfg.Name}); err != nil {
@@ -729,6 +731,35 @@ func createFresh(path string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// removeOnExit removes path when the returned func runs, or when a signal ends
+// lid first, as no deferred call runs then.
+func removeOnExit(path string) func() {
+	signals := make(chan os.Signal, 1)
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			signal.Notify(signals, sig)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-signals:
+			os.Remove(path)
+			code := 1
+			if number, ok := sig.(syscall.Signal); ok {
+				code = 128 + int(number)
+			}
+			os.Exit(code)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(signals)
+		close(done)
+		os.Remove(path)
+	}
 }
 
 func sbxTarPath(name string) string {

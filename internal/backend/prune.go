@@ -42,7 +42,9 @@ type PrunePlan struct {
 	Busy []string
 	// Unproven are stopped sandboxes nothing shows lid made.
 	Unproven []string
-	Warnings []string
+	// Unchecked are stopped sandboxes whose images could not all be listed.
+	Unchecked []string
+	Warnings  []string
 }
 
 // pruneBusyFor is how long a tarball counts as a 'lid start' in progress.
@@ -68,8 +70,10 @@ func PlanPrune(h Host, full bool) (PrunePlan, error) {
 	warn := func(what, out string) {
 		plan.Warnings = append(plan.Warnings, "skipping "+what+": "+firstLine(out))
 	}
+	sawImages := true
 	sbxImages, out, err := sbxLidImages(h)
 	if err != nil {
+		sawImages = false
 		warn("sbx's images, which it would not list", out)
 	}
 	servers, err := h.output([]string{"sbx", "mcp", "ls", "--quiet"})
@@ -79,6 +83,7 @@ func PlanPrune(h Host, full bool) (PrunePlan, error) {
 	}
 	docker, out, err := dockerLidImages(h)
 	if err != nil {
+		sawImages = false
 		warn("Docker's images, which it would not list", out)
 	}
 
@@ -109,6 +114,8 @@ func PlanPrune(h Host, full bool) (PrunePlan, error) {
 			case sbxImages[name] != "" || docker.names[name]:
 				removed[name] = true
 				add(PruneItem{Kind: PruneSandbox, Sandbox: name, Ref: name, NameOnly: !docker.labelled[name]})
+			case !sawImages:
+				plan.Unchecked = append(plan.Unchecked, name)
 			default:
 				plan.Unproven = append(plan.Unproven, name)
 			}

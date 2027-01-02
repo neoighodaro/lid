@@ -92,7 +92,7 @@ Building a sandbox leaves things behind on your machine. `lid prune` removes the
 
 - Running sandboxes are never removed.
 - `--full` destroys what is in the sandboxes it removes: agent sessions, memory that was not retained and clone work that was not synced. Start the sandbox and run `lid git sync` first if you need any of it.
-- `--full` leaves a stopped sandbox alone when no image shows that lid made it, as with a custom `template`. It names the sandbox, so you can remove it with `sbx rm`.
+- `--full` leaves a stopped sandbox alone when no image shows that lid made it, as with a custom `template`. It names the sandbox, so you can remove it with `sbx rm`. If Docker or sbx cannot list its images, lid says it could not check instead.
 - sbx runs from its own copy of the image, so removing Docker's copy does not affect a sandbox. The next rebuild can be slower.
 - lid labels the images it builds. Without a labelled Docker image, it goes by the name `<name>-sandbox` and marks the item `(matched by name)`. This covers images from an older lid, and sandboxes whose Docker copy is already pruned. Check that those are lid's before you say yes.
 - An image you build `FROM` a lid image inherits the label, so it counts as lid's once it has no tag.

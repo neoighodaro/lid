@@ -1,12 +1,16 @@
 package backend
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neoighodaro/lid/internal/config"
 )
@@ -128,5 +132,52 @@ func TestSbxProvisionDoesNotFollowALinkAtTheTarPath(t *testing.T) {
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "keep me" {
 		t.Errorf("the link's target now holds %q (%v)", got, err)
+	}
+}
+
+// TestSbxProvisionUntilInterrupted is the process the test below interrupts.
+func TestSbxProvisionUntilInterrupted(t *testing.T) {
+	if os.Getenv("LID_TEST_INTERRUPTED") == "" {
+		t.Skip("runs only as a child process")
+	}
+	cfg := sbxCfg(t, "name: api\n")
+	h := (&sbxFake{}).host()
+	h.Exec = func([]string, io.Writer, io.Writer) error {
+		os.Stdout.WriteString("tar=" + sbxImageTar(cfg) + "\n")
+		time.Sleep(time.Minute)
+		return nil
+	}
+	_, _ = Get(config.BackendSbx).Provision(h, cfg, Options{})
+}
+
+func TestSbxProvisionRemovesTheTarWhenInterrupted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a test cannot send Ctrl-C here")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSbxProvisionUntilInterrupted$")
+	cmd.Env = append(os.Environ(), "LID_TEST_INTERRUPTED=1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	tar := ""
+	for lines := bufio.NewScanner(out); tar == "" && lines.Scan(); {
+		_, tar, _ = strings.Cut(lines.Text(), "tar=")
+	}
+	if !exists(tar) {
+		t.Fatalf("no tar at %q before the interrupt", tar)
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Error("the interrupted process reported success")
+	}
+	if exists(tar) {
+		t.Error("the tar was left behind")
 	}
 }

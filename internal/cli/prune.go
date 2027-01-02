@@ -63,7 +63,11 @@ func newPruneCommand(a *app.App) *cobra.Command {
 				return failure.New("could not remove %d of %d items", failed, len(plan.Items)).
 					WithFix("the lines above say why")
 			}
-			fmt.Fprintln(a.Out, ui.Success.Render(fmt.Sprintf("Removed %d items", len(plan.Items))))
+			noun := "items"
+			if len(plan.Items) == 1 {
+				noun = "item"
+			}
+			fmt.Fprintln(a.Out, ui.Success.Render(fmt.Sprintf("Removed %d %s", len(plan.Items), noun)))
 			return nil
 		},
 	}
@@ -80,6 +84,9 @@ func printPruneNotes(a *app.App, plan backend.PrunePlan) {
 	}
 	if len(plan.Busy) > 0 {
 		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("skipping %s: 'lid start' built or may be building there within the last hour", strings.Join(plan.Busy, ", "))))
+	}
+	for _, name := range plan.Unchecked {
+		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("leaving the stopped %s sandbox: without the full list of images, lid cannot tell whether lid made it", name)))
 	}
 	for _, name := range plan.Unproven {
 		fmt.Fprintln(a.Err, ui.Err.Info.Render(fmt.Sprintf("leaving the stopped %s sandbox: nothing shows lid made it; remove it with 'sbx rm %s'", name, name)))

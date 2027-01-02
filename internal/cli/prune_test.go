@@ -233,3 +233,24 @@ func TestPruneMarksUntaggedImagesInTheList(t *testing.T) {
 		t.Errorf("err = %v, stdout = %s", err, res.out)
 	}
 }
+
+func TestPruneDoesNotSuggestRemovingASandboxItCouldNotCheck(t *testing.T) {
+	emptyTemp(t)
+	m := stoppedMachine()
+	m.fail = "docker image ls"
+	res, err := runPrune(t, m, "", false, "--full", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.err, "sbx rm") || !strings.Contains(res.err, "cannot tell whether lid made it") {
+		t.Errorf("stderr = %s", res.err)
+	}
+}
+
+func TestPruneCountsOneItemAsOne(t *testing.T) {
+	emptyTemp(t)
+	res, err := runPrune(t, stoppedMachine(), "", false, "--force")
+	if err != nil || !strings.Contains(res.out, "Removed 1 item\n") {
+		t.Errorf("err = %v, stdout = %q", err, res.out)
+	}
+}
