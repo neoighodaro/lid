@@ -132,7 +132,7 @@ func (s sbx) Provision(h Host, cfg *config.Config, opts Options) (Provisioned, e
 	// a start in progress: the image and the MCP servers exist before the
 	// sandbox does, and would look like leftovers.
 	tar := sbxImageTar(cfg)
-	if err := os.WriteFile(tar, nil, 0o600); err != nil {
+	if err := createFresh(tar); err != nil {
 		return Provisioned{}, failure.New("cannot write the image tarball").At(tar).WithFix("%v", err)
 	}
 	defer os.Remove(tar)
@@ -716,6 +716,19 @@ const sbxImageSuffix = "-sandbox"
 
 func sbxImageTar(cfg *config.Config) string {
 	return sbxTarPath(cfg.Name)
+}
+
+// createFresh makes an empty file in place of what is there. On a shared temp
+// folder that could be another user's link, which must not be followed.
+func createFresh(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func sbxTarPath(name string) string {

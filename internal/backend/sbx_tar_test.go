@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,5 +110,23 @@ func TestSbxProvisionLeavesTheTarAloneForAnExistingSandbox(t *testing.T) {
 	}
 	if !exists(sbxImageTar(cfg)) {
 		t.Error("a start that built nothing removed the tar")
+	}
+}
+
+func TestSbxProvisionDoesNotFollowALinkAtTheTarPath(t *testing.T) {
+	dir := ownTempDir(t)
+	cfg := sbxCfg(t, "name: api\n")
+	target := filepath.Join(dir, "precious")
+	if err := os.WriteFile(target, []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, sbxImageTar(cfg)); err != nil {
+		t.Skipf("cannot make a symlink here: %v", err)
+	}
+	if _, err := Get(config.BackendSbx).Provision((&sbxFake{}).host(), cfg, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "keep me" {
+		t.Errorf("the link's target now holds %q (%v)", got, err)
 	}
 }
