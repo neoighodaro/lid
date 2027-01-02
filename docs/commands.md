@@ -169,6 +169,27 @@ lid network remove <host>... [flags]
       --persist   also drop the hosts from 'network:' in the config
 ```
 
+## lid prune
+
+Remove what sbx sandboxes left behind on this machine, for every project.
+
+This takes image tarballs, Docker's copies of the images lid built, and the
+sbx images and MCP servers of sandboxes that are gone. It lists them and asks
+first.
+
+--full also removes the stopped sandboxes lid made. Their agent sessions,
+unretained memory and unsynced clone work go with them.
+
+```
+lid prune [flags]
+```
+
+```
+      --dry-run   list what would be removed, and remove nothing
+  -f, --force     remove without asking first
+      --full      also remove the stopped sandboxes lid made, and what is in them
+```
+
 ## lid restart
 
 Replace this project's sandbox, then start the agent in the new one.

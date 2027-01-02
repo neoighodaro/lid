@@ -50,8 +50,11 @@ func WriteDockerfile(cfg *config.Config) (string, error) {
 	return kitDir, nil
 }
 
+// SandboxLabel marks an image as one lid built, and names its sandbox.
+const SandboxLabel = "dev.lid.sandbox"
+
 func BuildArgv(cfg *config.Config) []string {
-	return []string{"docker", "build", "--pull", "-t", cfg.SandboxImageName(), cfg.KitDir()}
+	return []string{"docker", "build", "--pull", "-t", cfg.SandboxImageName(), "--label", SandboxLabel + "=" + cfg.Name, cfg.KitDir()}
 }
 
 func (b *Builder) Build(cfg *config.Config) error {

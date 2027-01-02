@@ -80,6 +80,7 @@ Later:
 lid resume        # pick up the agent's last session
 lid shell         # open a shell in the sandbox
 lid stop          # stop it, keeping it to start again
+lid prune         # remove what old sandboxes and builds left behind
 ```
 
 A minimal sbx config:
